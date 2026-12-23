@@ -65,7 +65,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 功能分组（id 对应 MainActivity.features） */
 private val HomeGroups = listOf(
-    "rac" to listOf("rac", "lsb", "jpeg", "tujia"),
+    "rac" to listOf("rac", "lsb", "jpeg", "tujia", "batch"),
     "视觉欺骗" to listOf("phantom", "prism", "arnold"),
     "detect" to listOf("detect", "text", "bqb")
 )
@@ -291,7 +291,7 @@ fun SuiteHomeScreen(
         // 顶栏：模糊渐变（大标题 + 折叠小标题）
         SuiteGlassTopBar(
             title = t("图隐套件", "圖隱套件", "StegoTank"),
-            subtitle = t("10 个模块 · ", "10 個模組 · ", "10 modules · ") + BuildConfig.VERSION_NAME,
+            subtitle = t("11 个模块 · ", "11 個模組 · ", "11 modules · ") + BuildConfig.VERSION_NAME,
             collapse = collapseState.collapse,
             bandAlpha = collapseState.band,
             backdrop = backdrop,
@@ -404,7 +404,7 @@ private fun HomeHeroCard() {
                         listOf(
                             t("端侧运算", "端側運算", "On-device"),
                             t("无上传", "無上傳", "No upload"),
-                            t("10 个模块", "10 個模組", "10 modules")
+                            t("11 个模块", "11 個模組", "11 modules")
                         ).forEach { label ->
                             Box(
                                 Modifier

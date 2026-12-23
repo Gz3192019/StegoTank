@@ -75,6 +75,7 @@ import com.setgo.tank.core.BqbEndpointConfig
 import com.setgo.tank.core.BqbEndpointDetector
 import com.setgo.tank.core.BqbEndpointStore
 import com.setgo.tank.core.BqbQr
+import com.setgo.tank.core.BqbWatermark
 import com.setgo.tank.core.TuyinImages
 import com.setgo.tank.core.UnifiedHistory
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +120,7 @@ fun BqbScreen(onBack: () -> Unit, loadPath: String? = null, onOpenChat: () -> Un
     var originalUrl by remember { mutableStateOf<String?>(null) }
     var resultText by remember { mutableStateOf<String?>(null) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var quickBusy by remember { mutableStateOf(false) }
 
     // ---- 制作状态 ----
     var server by remember { mutableStateOf(BqbConstants.SERVER_WOFENG) }
@@ -219,12 +221,13 @@ fun BqbScreen(onBack: () -> Unit, loadPath: String? = null, onOpenChat: () -> Un
 
     // ---------------- 解密 ----------------
 
-    fun runProbe() {
-        val wm = wmInput.trim().uppercase()
+    fun runProbe(codeArg: String? = null) {
+        val wm = (codeArg ?: wmInput).trim().uppercase()
         if (wm.isBlank()) {
             status = t("请输入图片水印", "請輸入圖片水印", "Enter the watermark")
             return
         }
+        if (busy) return
         wmInput = wm
         scope.launch {
             busy = true
@@ -285,27 +288,140 @@ fun BqbScreen(onBack: () -> Unit, loadPath: String? = null, onOpenChat: () -> Un
         }
     }
 
+    // ---- 快捷识别：剪贴板 / 二维码图片 → 水印 ----
+
+    fun useRecognizedText(text: String?, source: String, keepContentOnMiss: Boolean = true) {
+        val raw = text?.trim().orEmpty()
+        if (raw.isEmpty()) {
+            status = t("${source}里没有可用内容", "${source}裡沒有可用內容", "$source is empty")
+            return
+        }
+        val code = BqbWatermark.best(raw)
+        if (code != null) {
+            resultText = null
+            status = t("已从${source}识别水印 $code，正在查看…", "已從${source}識別浮水印 $code，正在查看…", "Found $code from $source, revealing…")
+            runProbe(code)
+        } else if (keepContentOnMiss) {
+            resultText = raw.take(2000)
+            status = t("已读取${source}，但没有识别到 4–6 位水印", "已讀取${source}，但沒有識別到 4–6 位浮水印", "Read $source, but no 4–6 char watermark found")
+        } else {
+            status = t("${source}里没有识别到水印", "${source}裡沒有識別到浮水印", "No watermark found in $source")
+        }
+    }
+
+    fun handleQrBitmap(bmp: Bitmap, source: String) {
+        scope.launch {
+            quickBusy = true
+            status = t("正在识别二维码…", "正在識別二維碼…", "Scanning QR…")
+            try {
+                val content = withContext(Dispatchers.Default) { BqbQr.decode(bmp) }
+                if (content.isNullOrBlank()) {
+                    status = t("${source}里没有识别到二维码", "${source}裡沒有識別到二維碼", "No QR code in $source")
+                    return@launch
+                }
+                val code = BqbWatermark.best(content)
+                if (code != null) {
+                    resultText = null
+                    status = t("二维码里识别到水印 $code，正在查看…", "二維碼裡識別到浮水印 $code，正在查看…", "QR contains $code, revealing…")
+                    runProbe(code)
+                } else {
+                    resultText = t("二维码内容:\n", "二維碼內容:\n", "QR content:\n") + content
+                    status = t("二维码里没有识别到 4–6 位水印", "二維碼裡沒有識別到 4–6 位浮水印", "QR has no 4–6 char watermark")
+                }
+            } catch (e: Exception) {
+                status = t("二维码识别失败：", "二維碼識別失敗：", "QR scan failed: ") + e.message
+            } finally {
+                quickBusy = false
+                if (busy) quickBusy = false
+            }
+        }
+    }
+
     fun runScanQr() {
         val bmp = resultImage
         if (bmp == null) {
             status = t("还没有可识别二维码的图片", "還沒有可識別二維碼的圖片", "No image to scan QR on")
             return
         }
-        scope.launch {
-            status = t("正在识别二维码…", "正在識別二維碼…", "Scanning QR…")
-            val content = BqbQr.decode(bmp)
-            resultText = if (content != null) t("二维码内容:\n", "二維碼內容:\n", "QR content:\n") + content
-            else t("未识别到二维码", "未識別到二維碼", "No QR code detected")
-            status = ""
-        }
+        handleQrBitmap(bmp, t("结果图片", "結果圖片", "result image"))
     }
 
-    fun runOcr() {
-        if (resultImage == null) {
-            status = t("还没有可识别的图片", "還沒有可識別的圖片", "No image to recognize yet")
+    fun runClipboardExtract() {
+        if (quickBusy) return
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = cm?.primaryClip
+        if (clip == null || clip.itemCount == 0) {
+            status = t("剪贴板是空的", "剪貼簿是空的", "Clipboard is empty")
             return
         }
-        resultText = t("当前版本未内置离线文字识别", "當前版本未內建離線文字辨識", "Offline OCR is not bundled in this build")
+        val item = clip.getItemAt(0)
+        val uri = item.uri
+        if (uri != null) {
+            scope.launch {
+                quickBusy = true
+                status = t("正在读取剪贴板图片…", "正在讀取剪貼簿圖片…", "Reading clipboard image…")
+                try {
+                    val bmp = withContext(Dispatchers.Default) {
+                        val img = TuyinImages.decodeUri(context, uri, 2048)
+                        TuyinImages.imageDataToBitmap(img)
+                    }
+                    val content = withContext(Dispatchers.Default) { BqbQr.decode(bmp) }
+                    if (content != null) {
+                        val code = BqbWatermark.best(content)
+                        if (code != null) {
+                            resultText = null
+                            status = t("已从剪贴板二维码识别水印 $code，正在查看…", "已從剪貼簿二維碼識別浮水印 $code，正在查看…", "Found $code in clipboard QR, revealing…")
+                            runProbe(code)
+                        } else {
+                            resultText = t("二维码内容:\n", "二維碼內容:\n", "QR content:\n") + content
+                            status = t("二维码里没有识别到水印", "二維碼裡沒有識別到浮水印", "QR has no watermark")
+                        }
+                    } else {
+                        val text = item.coerceToText(context)?.toString()
+                        if (!text.isNullOrBlank()) useRecognizedText(text, t("剪贴板", "剪貼簿", "clipboard"))
+                        else status = t("剪贴板图片里没有识别到二维码或水印", "剪貼簿圖片裡沒有識別到二維碼或浮水印", "No QR or watermark in clipboard image")
+                    }
+                } catch (e: Exception) {
+                    status = t("读取剪贴板图片失败：", "讀取剪貼簿圖片失敗：", "Failed to read clipboard image: ") + e.message
+                } finally {
+                    quickBusy = false
+                }
+            }
+            return
+        }
+        val text = item.coerceToText(context)?.toString()
+        useRecognizedText(text, t("剪贴板", "剪貼簿", "clipboard"))
+    }
+
+    val pickQr = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            quickBusy = true
+            status = t("正在读取二维码图片…", "正在讀取二維碼圖片…", "Reading QR image…")
+            try {
+                val bmp = withContext(Dispatchers.Default) {
+                    val img = TuyinImages.decodeUri(context, uri, 2048)
+                    TuyinImages.imageDataToBitmap(img)
+                }
+                val content = withContext(Dispatchers.Default) { BqbQr.decode(bmp) }
+                if (content != null) {
+                    val code = BqbWatermark.best(content)
+                    if (code != null) {
+                        resultText = null
+                        status = t("二维码里识别到水印 $code，正在查看…", "二維碼裡識別到浮水印 $code，正在查看…", "QR contains $code, revealing…")
+                        runProbe(code)
+                    } else {
+                        resultText = t("二维码内容:\n", "二維碼內容:\n", "QR content:\n") + content
+                        status = t("二维码里没有识别到水印", "二維碼裡沒有識別到浮水印", "QR has no watermark")
+                    }
+                } else {
+                    status = t("图片里没有识别到二维码", "圖片裡沒有識別到二維碼", "No QR code in image")
+                }
+            } catch (e: Exception) {
+                status = t("二维码识别失败：", "二維碼識別失敗：", "QR scan failed: ") + e.message
+            } finally {
+                quickBusy = false
+            }
+        }
     }
 
     // ---------------- 制作（在线上传） ----------------
@@ -511,14 +627,48 @@ fun BqbScreen(onBack: () -> Unit, loadPath: String? = null, onOpenChat: () -> Un
                     }
                 }
 
+                FeatureSection(
+                    title = t("快捷识别", "快捷識別", "Quick detect"),
+                    subtitle = t("剪贴板 / 二维码图片", "剪貼簿 / 二維碼圖片", "Clipboard / QR image"),
+                    icon = MiuixIcons.Symbol.Scan
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FeatureSecondaryButton(
+                                text = t("读取剪贴板", "讀取剪貼簿", "Read clipboard"),
+                                icon = MiuixIcons.Symbol.Copy,
+                                enabled = !quickBusy && !busy,
+                                onClick = { runClipboardExtract() },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FeatureSecondaryButton(
+                                text = t("选二维码图片", "選二維碼圖片", "Pick QR image"),
+                                icon = MiuixIcons.Symbol.Scan,
+                                enabled = !quickBusy && !busy,
+                                onClick = {
+                                    pickQr.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        Text(
+                            t("自动从剪贴板文字 / 图片或二维码中提取 4–6 位水印，识别到后立即探测并显示资源，省去手输。", "自動從剪貼簿文字 / 圖片或二維碼中提取 4–6 位浮水印，識別到後立即探測並顯示資源，省去手輸。", "Extracts a 4–6 char watermark from clipboard text/image or a QR photo and reveals the resource immediately."),
+                            style = TextStyle(color = SuSub, fontSize = 11.5.sp, lineHeight = 16.sp)
+                        )
+                    }
+                }
+
                 FeatureStatus(
                     if (busy && progressText.isNotBlank()) status + " · " + progressText else status,
-                    loading = busy
+                    loading = busy || quickBusy
                 )
                 FeaturePrimaryButton(
                     text = t("查看文件", "查看檔案", "Reveal file"),
                     icon = MiuixIcons.Symbol.Search,
-                    enabled = !busy,
+                    enabled = !busy && !quickBusy,
                     loading = busy,
                     onClick = { runProbe() }
                 )
@@ -537,7 +687,9 @@ fun BqbScreen(onBack: () -> Unit, loadPath: String? = null, onOpenChat: () -> Un
                             onPrimary = { saveResultImage() },
                             secondary = listOf(
                                 Triple(t("识别二维码", "識別二維碼", "Scan QR"), MiuixIcons.Symbol.Scan) { runScanQr() },
-                                Triple(t("提取文字", "提取文字", "OCR"), MiuixIcons.Symbol.Document) { runOcr() }
+                                Triple(t("复制链接", "複製連結", "Copy link"), MiuixIcons.Symbol.Copy) {
+                                    copyText(originalUrl ?: wmInput)
+                                }
                             )
                         )
                     }

@@ -43,6 +43,7 @@ fun FeatureScreen(
         "detect" -> DetectScreen(onBack = onBack, onOpenHistory = onOpenHistory)
         "bqb" -> BqbScreen(onBack = onBack, loadPath = loadPath, onOpenChat = onOpenChat, onOpenHistory = onOpenHistory)
         "tujia" -> TujiaScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath)
+        "batch" -> BatchScreen(onBack = onBack, onOpenHistory = onOpenHistory)
         else -> FeaturePlaceholder(item = item, onBack = onBack)
     }
 }

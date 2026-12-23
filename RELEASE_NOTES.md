@@ -4,6 +4,36 @@
 
 ---
 
+## v1.0.54（测试版 · 2026-12-24）
+
+优化：
+- 图夹 Pro 提取页支持从图片直链或含图网页载入原图，自动解析 og:image / img，仅接受 PNG / GIF 原图
+- 表情包混淆新增快捷识别：读取剪贴板文本 / 图片或选择二维码图片，自动提取 4–6 位水印并直接查看
+- 二维码识别增加小图放大与旋转重试，截图和横置二维码更容易识别
+
+增加：
+- 批量队列模块：最多 10 张图，支持 LSB / JPEG 批量嵌入同一载荷，或批量混淆 / 还原，逐张显示进度，可取消并全部保存
+- 图夹网页链接解析（TujiaWeb）与表情包水印解析（BqbWatermark）
+
+修改：
+- 版本递增到 v1.0.54（versionCode 130）
+
+---
+
+Optimizations:
+- Tujia Pro extraction can load originals from direct image URLs or pages containing images (og:image / img; PNG/GIF only)
+- Sticker Obfuscator quick detect: read clipboard text/image or pick a QR image, extract a 4–6 char watermark and reveal it
+- QR scanning retries with upscaling and rotation for small or sideways screenshots
+
+Added:
+- Batch Queue: up to 10 images, batch LSB/JPEG embedding or scramble/restore, per-item progress, cancel and save all
+- Web link resolver for Tujia Pro and watermark parser for Sticker Obfuscator
+
+Changed:
+- Version bumped to v1.0.54 (versionCode 130)
+
+---
+
 ## v1.0.53（测试版 · 2026-12-24）
 
 优化：

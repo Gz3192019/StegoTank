@@ -89,6 +89,12 @@ val features = listOf(
         subtitle = "多个文件打包藏进一张图片",
         color = Color(0xFF1296DB),
         avatarRes = R.drawable.avatar_compose
+    ),
+    FeatureItem(
+        id = "batch", title = "批量队列", tag = "批",
+        subtitle = "多张图片一次处理，队列逐张出结果",
+        color = Color(0xFF0EA5A4),
+        avatarRes = R.drawable.avatar_coil
     )
 )
 

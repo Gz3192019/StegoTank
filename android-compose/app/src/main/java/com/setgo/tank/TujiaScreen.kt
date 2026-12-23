@@ -49,6 +49,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Extract
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Lock
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Save
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import androidx.compose.foundation.verticalScroll
@@ -77,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.setgo.tank.core.PasswordVault
 import com.setgo.tank.core.TujiaTank
+import com.setgo.tank.core.TujiaWeb
 import com.setgo.tank.core.UnifiedHistory
 import com.setgo.tank.ui.LocalSuiteTopInset
 import com.setgo.tank.ui.SuiteImmersivePage
@@ -137,6 +139,9 @@ fun TujiaScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: St
     var extractIsError by remember { mutableStateOf(false) }
     var extracted by remember { mutableStateOf<List<TujiaTank.TujiaFile>>(emptyList()) }
     var expandedIndex by remember { mutableStateOf(-1) }
+    var webUrl by remember { mutableStateOf("") }
+    var webWorking by remember { mutableStateOf(false) }
+    var webStatus by remember { mutableStateOf("") }
 
     // 从历史记录载入缩略图作为封面
     LaunchedEffect(loadPath) {
@@ -253,10 +258,54 @@ fun TujiaScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: St
                     expandedIndex = -1
                     extractStatus = ""
                     extractIsError = false
+                    webStatus = ""
                 } catch (e: Exception) {
                     extractStatus = t("图片读取失败：", "圖片讀取失敗：", "Failed to read image: ") + friendlyMsg(e)
                     extractIsError = true
                 }
+            }
+        }
+    }
+
+    fun loadFromWeb() {
+        val raw = webUrl.trim()
+        if (raw.isBlank()) {
+            webStatus = t("请先粘贴图片或网页链接", "請先貼上圖片或網頁連結", "Paste an image or page URL first")
+            return
+        }
+        if (webWorking) return
+        webWorking = true
+        webStatus = t("正在连接链接…", "正在連線連結…", "Connecting…")
+        extractStatus = ""
+        extractIsError = false
+        extracted = emptyList()
+        expandedIndex = -1
+        val main = Handler(Looper.getMainLooper())
+        scope.launch {
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    TujiaWeb.loadImage(raw) { msg -> main.post { webStatus = msg } }
+                }
+                val bmp = withContext(Dispatchers.IO) { decodeOriented(loaded.bytes) }
+                    ?: throw TujiaTank.TujiaException("图片解码失败")
+                stegoBytes = loaded.bytes
+                stegoBmp = bmp
+                stegoName = loaded.name
+                val isContainer = TujiaTank.isPng(loaded.bytes) || TujiaTank.isGif(loaded.bytes)
+                val via = if (loaded.fromPage) t("已从网页解析原图：", "已從網頁解析原圖：", "Parsed image from page: ")
+                else t("已载入网络图片：", "已載入網路圖片：", "Loaded web image: ")
+                webStatus = via + loaded.name
+                extractStatus = if (isContainer) {
+                    t("图片已就绪，输入密码后点击提取", "圖片已就緒，輸入密碼後點擊提取", "Image ready — enter password and extract")
+                } else {
+                    t("该链接返回的是 JPG / WebP 等有损图片，图夹数据已丢失，请获取 PNG / GIF 原图", "該連結回傳的是 JPG / WebP 等有損圖片，圖夾資料已遺失，請取得 PNG / GIF 原圖", "This link returned a lossy JPG/WebP; Tujia data is gone — use the original PNG/GIF")
+                }
+                extractIsError = !isContainer
+            } catch (e: Exception) {
+                webStatus = t("载入失败：", "載入失敗：", "Load failed: ") + friendlyMsg(e)
+                extractIsError = true
+            } finally {
+                webWorking = false
             }
         }
     }
@@ -494,7 +543,30 @@ SuiteImmersivePage(
                     isError = extractIsError,
                     files = extracted,
                     expandedIndex = expandedIndex,
+                    webUrl = webUrl,
+                    webWorking = webWorking,
+                    webStatus = webStatus,
                     onPickStego = { pickStego.launch(arrayOf("image/*")) },
+                    onWebUrl = { webUrl = it; if (webStatus.isNotBlank()) webStatus = "" },
+                    onLoadWeb = { loadFromWeb() },
+                    onPasteClipboard = {
+                        runCatching {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                                ?.coerceToText(context)?.toString().orEmpty().trim()
+                            if (text.isNotBlank()) {
+                                webUrl = text
+                                webStatus = t("已粘贴剪贴板链接", "已貼上剪貼簿連結", "Link pasted from clipboard")
+                                extractIsError = false
+                            } else {
+                                webStatus = t("剪贴板里没有文本链接", "剪貼簿裡沒有文字連結", "Clipboard has no text link")
+                                extractIsError = true
+                            }
+                        }.onFailure {
+                            webStatus = t("读取剪贴板失败", "讀取剪貼簿失敗", "Clipboard read failed")
+                            extractIsError = true
+                        }
+                    },
                     onPassword = { extractPassword = it },
                     onExtract = { doExtract() },
                     onToggle = { idx -> expandedIndex = if (expandedIndex == idx) -1 else idx },
@@ -722,7 +794,13 @@ private fun TujiaExtractPanel(
     isError: Boolean,
     files: List<TujiaTank.TujiaFile>,
     expandedIndex: Int,
+    webUrl: String,
+    webWorking: Boolean,
+    webStatus: String,
     onPickStego: () -> Unit,
+    onWebUrl: (String) -> Unit,
+    onLoadWeb: () -> Unit,
+    onPasteClipboard: () -> Unit,
     onPassword: (String) -> Unit,
     onExtract: () -> Unit,
     onToggle: (Int) -> Unit,
@@ -742,6 +820,54 @@ private fun TujiaExtractPanel(
         accent = SuBlue,
         required = true
     )
+
+    FeatureSection(
+        title = t("从链接载入", "從連結載入", "Load from link"),
+        subtitle = t("图片直链 / 含图网页", "圖片直鏈 / 含圖網頁", "Direct image / web page"),
+        icon = MiuixIcons.Symbol.Refresh
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    t("网络原图地址", "網路原圖位址", "Image or page URL"),
+                    style = TextStyle(color = SuTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    modifier = Modifier.weight(1f)
+                )
+                FeatureMiniAction(
+                    text = t("粘贴剪贴板", "貼上剪貼簿", "Paste"),
+                    icon = MiuixIcons.Symbol.Copy,
+                    tint = tint,
+                    onClick = onPasteClipboard
+                )
+            }
+            Spacer(Modifier.height(9.dp))
+            FeatureTextField(
+                value = webUrl,
+                onValueChange = onWebUrl,
+                placeholder = t("粘贴 PNG / GIF 直链，或含图的网页链接…", "貼上 PNG / GIF 直鏈，或含圖的網頁連結…", "Paste a PNG/GIF link or a page containing it…"),
+                singleLine = false,
+                minHeight = 72.dp,
+                textSize = 12
+            )
+            Spacer(Modifier.height(9.dp))
+            FeatureSecondaryButton(
+                text = t("解析并载入图片", "解析並載入圖片", "Resolve & load image"),
+                icon = MiuixIcons.Symbol.Refresh,
+                enabled = webUrl.isNotBlank() && !webWorking,
+                onClick = onLoadWeb,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (webStatus.isNotBlank()) {
+                Spacer(Modifier.height(9.dp))
+                FeatureStatus(webStatus, loading = webWorking)
+            }
+            Spacer(Modifier.height(9.dp))
+            Text(
+                t("支持直接粘贴图片直链，或贴吧 / 图床等包含图片的网页；会自动解析 og:image 与页面图片。只接受未压缩的 PNG / GIF 原图。", "支援直接貼上圖片直鏈，或貼吧 / 圖床等包含圖片的網頁；會自動解析 og:image 與頁面圖片。只接受未壓縮的 PNG / GIF 原圖。", "Works with direct image links or pages containing images (og:image / <img>). Only uncompressed PNG/GIF originals can be extracted."),
+                style = TextStyle(color = SuSub, fontSize = 11.5.sp, lineHeight = 16.sp)
+            )
+        }
+    }
 
     FeatureSection(
         title = t("解压密码", "解壓密碼", "Password"),

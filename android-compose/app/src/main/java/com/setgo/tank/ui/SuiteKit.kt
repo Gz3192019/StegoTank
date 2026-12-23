@@ -58,6 +58,7 @@ internal fun FeatureItem.displayTitle(): String = when (id) {
     "detect" -> t("隐写检测", "隱寫檢測", "Stego Detect")
     "bqb" -> t("表情包混淆", "表情包混淆", "Sticker Obfuscator")
     "tujia" -> t("图夹 Pro", "圖夾 Pro", "Folder Pro")
+    "batch" -> t("批量队列", "批次佇列", "Batch Queue")
     else -> title
 }
 
@@ -73,6 +74,7 @@ internal fun FeatureItem.displaySubtitle(): String = when (id) {
     "detect" -> t("扫描图片是否疑似藏入数据", "掃描圖片是否疑似藏入資料", "Scan if an image hides data")
     "bqb" -> t("云端水印：上传合成封面，输入水印还原", "雲端浮水印：上傳合成封面，輸入水印還原", "Cloud watermark: upload cover, reveal by code")
     "tujia" -> t("多个文件打包藏进一张图片", "多個檔案打包藏進一張圖片", "Pack multiple files into one image")
+    "batch" -> t("多图一次处理，队列逐张出结果", "多圖一次處理，佇列逐張出結果", "Process many images in one queue")
     else -> subtitle
 }
 
