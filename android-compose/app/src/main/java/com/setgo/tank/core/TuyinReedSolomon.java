@@ -125,7 +125,8 @@ public final class TuyinReedSolomon {
 
     private static int[] syndromes(int[] msg, int nsym) {
         int[] s = new int[nsym + 1];
-        for (int i = 0; i < nsym; i++) s[i + 1] = polyEval(msg, gfPow(2, i));
+        // 求值点 2^i 即 EXP[i]（i < nsym <= 64），免去 gfPow 取模
+        for (int i = 0; i < nsym; i++) s[i + 1] = polyEval(msg, EXP[i]);
         return s;
     }
 
@@ -164,10 +165,14 @@ public final class TuyinReedSolomon {
         int errorCount = errLoc.length - 1;
         int[] positions = new int[errorCount];
         int count = 0;
+        // 逐次乘以 2^-1（EXP[254]）代替每轮 gfPow(2, -i) 取模
+        final int inv2 = EXP[CODEWORD_BYTES - 1];
+        int x = 1;
         for (int i = 0; i < messageLength; i++) {
-            if (polyEval(errLoc, gfPow(2, -i)) == 0) {
+            if (polyEval(errLoc, x) == 0) {
                 positions[count++] = messageLength - 1 - i;
             }
+            x = gfMul(x, inv2);
         }
         if (count != errorCount) return null;
         return positions;
@@ -179,7 +184,8 @@ public final class TuyinReedSolomon {
         for (int i = 0; i < errPos.length; i++) coefPos[i] = m - 1 - errPos[i];
         int[] errLoc = { 1 };
         for (int coefPo : coefPos) {
-            errLoc = polyMul(errLoc, polyAdd(new int[] { 1 }, new int[] { gfPow(2, coefPo), 0 }));
+            // polyAdd([1], [a, 0]) 结果即 [a, 1]（a = 2^coefPo = EXP[coefPo]）
+            errLoc = polyMul(errLoc, new int[] { EXP[coefPo], 1 });
         }
         int[] revSynd = new int[synd.length];
         for (int i = 0; i < synd.length; i++) revSynd[i] = synd[synd.length - 1 - i];
@@ -192,8 +198,11 @@ public final class TuyinReedSolomon {
         errEval = rev;
 
         int[] X = new int[coefPos.length];
-        for (int i = 0; i < coefPos.length; i++) X[i] = gfPow(2, coefPos[i]);
+        for (int i = 0; i < coefPos.length; i++) X[i] = EXP[coefPos[i]];
         int[] out = msg.clone();
+        // errEval 的逆序只与错误位置有关，提到循环外一次计算
+        int[] revErr = new int[errEval.length];
+        for (int j2 = 0; j2 < errEval.length; j2++) revErr[j2] = errEval[errEval.length - 1 - j2];
         for (int i = 0; i < X.length; i++) {
             int Xi = X[i];
             int XiInv = gfInv(Xi);
@@ -201,10 +210,8 @@ public final class TuyinReedSolomon {
             for (int j = 0; j < X.length; j++) {
                 if (j != i) den = gfMul(den, 1 ^ gfMul(XiInv, X[j]));
             }
-            int[] revErr = new int[errEval.length];
-            for (int j2 = 0; j2 < errEval.length; j2++) revErr[j2] = errEval[errEval.length - 1 - j2];
             int y = polyEval(revErr, XiInv);
-            y = gfMul(gfPow(Xi, 1), y);
+            y = gfMul(Xi, y);
             out[errPos[i]] ^= gfDiv(y, den);
         }
         return out;
@@ -240,9 +247,7 @@ public final class TuyinReedSolomon {
             if (s != 0) { allZero = false; break; }
         }
         if (allZero) {
-            byte[] out = new byte[msg.length];
-            for (int i = 0; i < msg.length; i++) out[i] = (byte) msg[i];
-            return out;
+            return received.clone();
         }
 
         int[] errLoc = findErrorLocator(synd, n);

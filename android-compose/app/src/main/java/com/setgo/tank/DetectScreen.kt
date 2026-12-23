@@ -16,9 +16,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Photos
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Security1
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,14 +48,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.setgo.tank.core.JpegTank
 import com.setgo.tank.core.StegDetect
+import com.setgo.tank.core.TujiaTank
 import com.setgo.tank.core.TuyinImages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.setgo.tank.ui.SuiteImmersivePage
+import com.setgo.tank.ui.LocalSuiteTopInset
 
 /** 隐写检测二级页：只作"判断提示"，不保证精确。 */
 @Composable
-fun DetectScreen(onBack: () -> Unit) {
+fun DetectScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -57,6 +71,7 @@ fun DetectScreen(onBack: () -> Unit) {
     var analyzing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<StegDetect.Result?>(null) }
     var dctResult by remember { mutableStateOf<StegDetect.DctChiResult?>(null) }
+    var containerHit by remember { mutableStateOf<TujiaTank.ContainerHit?>(null) }
     var status by remember { mutableStateOf("") }
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
@@ -92,6 +107,7 @@ fun DetectScreen(onBack: () -> Unit) {
                 isLossy = lossy
                 result = null
                 dctResult = null
+                containerHit = null
             } catch (e: Exception) { status = t("读取图片失败：", "讀取圖片失敗：", "Failed to read image: ") + e.message }
         }
     }
@@ -111,6 +127,9 @@ fun DetectScreen(onBack: () -> Unit) {
                 val r = withContext(Dispatchers.Default) { StegDetect.analyze(bmp, isLossy) }
                 result = r
                 val bytes = rawBytes
+                containerHit = if (bytes != null) {
+                    withContext(Dispatchers.Default) { runCatching { TujiaTank.inspectContainer(bytes) }.getOrNull() }
+                } else null
                 dctResult = if (isJpeg && bytes != null) {
                     withContext(Dispatchers.Default) {
                         try {
@@ -128,139 +147,217 @@ fun DetectScreen(onBack: () -> Unit) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(SuBg)) {
-        SuiteFadingTopBar(
-            title = t("隐写检测", "隱寫檢測", "Stego Detect"),
-            scrollOffset = scrollState.value.toFloat(),
-            onBack = onBack
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SuiteCard {
-                SuiteTileRow(
-                    t("仅作判断", "僅作判斷", "Heuristic only"),
-                    t("本工具只给出「疑似藏入数据」的判断提示，不保证 100% 准确，误报/漏报均有可能", "本工具只給出「疑似藏入資料」的判斷提示，不保證 100% 準確，誤報/漏報均有可能", "This tool only gives a \"possibly hidden\" hint; not guaranteed accurate"))
-                { }
-            }
-            SuitePickCard(
-                title = t("选择要检测的图片", "選擇要檢測的圖片", "Pick an image to analyze"),
-                hint = t("点击选择图片", "點擊選擇圖片", "Tap to pick an image"),
-                color = Color(0xFFFF7A00),
-                bmp = imgBmp,
-                onClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+SuiteImmersivePage(
+        title = t("隐写检测", "隱寫檢測", "Stego Detect"),
+        onBack = onBack,
+        trailing = {
+            SuiteTopAction(
+                text = t("历史", "歷史", "History"),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+                onClick = onOpenHistory,
             )
-            SuiteMainButton(
-                t("开始检测", "開始檢測", "Analyze"),
-                enabled = imgBmp != null && !analyzing
-            ) { runDetect() }
+        },
+    ) {
+        FeatureColumn(scrollState = scrollState) {
+            FeatureHero(
+                headline = t("给图片做一次隐写体检", "給圖片做一次隱寫體檢", "A quick stego checkup for any image"),
+                body = t("检查 LSB 低位分布、RAC 分块调制、图夹容器与 JPEG DCT 痕迹；只给判断提示，不保证 100% 准确。", "檢查 LSB 低位分佈、RAC 分塊調製、圖夾容器與 JPEG DCT 痕跡；只給判斷提示，不保證 100% 準確。", "Scans LSB low bits, RAC blocks, Tujia containers and JPEG DCT traces. Heuristic only."),
+                icon = MiuixIcons.Symbol.Search,
+                tint = Color(0xFF10B981),
+                badges = listOf(t("LSB 卡方", "LSB 卡方", "LSB chi-square"), t("RAC / 图夹", "RAC / 圖夾", "RAC / Tujia"), t("JPEG DCT", "JPEG DCT", "JPEG DCT"))
+            )
+
+            FeatureStage(
+                label = t("待检测图片", "待檢測圖片", "Image to analyze"),
+                bmp = imgBmp,
+                placeholderTitle = t("选择一张需要检测的图片", "選擇一張需要檢測的圖片", "Choose an image to inspect"),
+                placeholderHint = t("保留原图分辨率分析，PNG / JPEG / WEBP 均可", "保留原圖解析度分析，PNG / JPEG / WEBP 均可", "Analyzed at original resolution; PNG/JPEG/WEBP"),
+                onPick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                accent = Color(0xFF10B981),
+                required = true,
+                onClear = {
+                    imgBmp = null; imgBmpFull = null; rawBytes = null
+                    result = null; dctResult = null; containerHit = null; status = ""
+                }
+            )
+
+            if (imgBmp != null) {
+                val fmt = when {
+                    isJpeg -> "JPEG"
+                    isLossy -> t("有损格式", "有損格式", "Lossy")
+                    else -> t("无损图片", "無損圖片", "Lossless")
+                }
+                val dims = imgBmpFull?.let { "${it.width}×${it.height}" } ?: imgBmp?.let { "${it.width}×${it.height}" } ?: ""
+                FeatureNote(
+                    text = dims + " · " + fmt + (rawBytes?.let { " · " + formatSize(it.size) } ?: ""),
+                    icon = MiuixIcons.Symbol.Photos,
+                    tint = Color(0xFF10B981)
+                )
+            }
+
+            FeatureStatus(
+                if (analyzing) t("正在分析…", "正在分析…", "Analyzing…") else status,
+                error = !analyzing && status.isNotBlank(),
+                loading = analyzing
+            )
+            FeaturePrimaryButton(
+                text = t("开始检测", "開始檢測", "Analyze image"),
+                icon = MiuixIcons.Symbol.Search,
+                enabled = imgBmp != null,
+                loading = analyzing,
+                onClick = { runDetect() }
+            )
 
             val r = result
             if (r != null) {
                 val dctP = dctResult?.pMax
-                SuiteCard {
-                    SuiteTileRow(detectTitle(r, dctP), detectSubtitle(r, dctP)) { }
-                    Spacer(Modifier.height(10.dp))
-                    // 分级色块
-                    val (tag, color) = detectBadge(r, dctP)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(color.copy(alpha = 0.12f))
-                            .padding(vertical = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        BasicText(tag, style = TextStyle(color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    BasicText(
-                        t("LSB bit0 相同率：", "LSB bit0 相同率：", "LSB bit0 match: ") + String.format("%.1f%%", r.lsbMatchRatio * 100f) +
-                                t("　bit1：", "　bit1：", "  bit1: ") + String.format("%.1f%%", r.lsbMatchRatio1 * 100f),
-                        style = TextStyle(color = SuSub, fontSize = 12.sp)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    BasicText(
-                        t("bit0 分通道 R/G/B：", "bit0 分通道 R/G/B：", "bit0 per channel R/G/B: ") +
-                                String.format("%.0f%%", r.chRatioR * 100f) + " / " +
-                                String.format("%.0f%%", r.chRatioG * 100f) + " / " +
-                                String.format("%.0f%%", r.chRatioB * 100f),
-                        style = TextStyle(color = SuSub, fontSize = 12.sp)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    BasicText(
-                        t("alpha 半透明率：", "alpha 半透明率：", "Alpha translucent: ") + String.format("%.1f%%", r.alphaTransRatio * 100f) +
-                                t("　灰度像素：", "　灰階像素：", "  Gray: ") + String.format("%.1f%%", r.grayRatio * 100f),
-                        style = TextStyle(color = SuSub, fontSize = 12.sp)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    if (r.lsbSampleLow) {
-                        BasicText(
-                            t("LSB 卡方 R/G/B：样本不足（图像过小，统计不可靠）", "LSB 卡方 R/G/B：樣本不足（圖像過小，統計不可靠）", "Chi-square R/G/B: sample too small (unreliable)"),
-                            style = TextStyle(color = SuSub, fontSize = 12.sp)
-                        )
-                    } else {
-                        BasicText(
-                            t("LSB 卡方 R/G/B：", "LSB 卡方 R/G/B：", "Chi-square R/G/B: ") +
-                                    String.format("%.0f%%", r.chiPR * 100f) + " / " +
-                                    String.format("%.0f%%", r.chiPG * 100f) + " / " +
-                                    String.format("%.0f%%", r.chiPB * 100f) +
-                                    t("　≥95% 疑似顺序嵌入", "　≥95% 疑似順序嵌入", "  >95% sequential embed"),
-                            style = TextStyle(color = if (r.chiPMax > 0.95f) Color(0xFFFF7A00) else SuSub, fontSize = 12.sp)
-                        )
-                    }
+                val hit = containerHit
+                val (tag, badgeColor) = detectBadge(r, dctP, hit)
+                val levelColor = if (badgeColor.isLight()) SuTitle else badgeColor
 
-                    val hints = ArrayList<String>()
-                    if (r.racStrong) hints.add(t("RAC 分块调制特征明显（8×8 网格三通道同步调制）", "RAC 分塊調製特徵明顯（8×8 網格三通道同步調製）", "Strong RAC block-modulation signature"))
-                    if (r.blocky) hints.add(t("分块痕迹（疑似 RAC 分块调制）", "分塊痕跡（疑似 RAC 分塊調製）", "Blocking artifact (possible RAC)"))
-                    if (r.highContrast) hints.add(t("高对比直方图（疑似光棱双显）", "高對比直方圖（疑似光棱雙顯）", "High-contrast histogram (possible Prism)"))
-                    if (r.chiPMax > 0.95f) hints.add(t("低位分布异常均匀（疑似顺序 LSB 嵌入）", "低位分佈異常均勻（疑似順序 LSB 嵌入）", "Uniform low bits (possible sequential LSB)"))
-                    if (isJpeg && dctP != null && dctP > 0.3f) hints.add(t("DCT 系数分布异常（疑似 JSteg 嵌入）", "DCT 係數分佈異常（疑似 JSteg 嵌入）", "Abnormal DCT coeffs (possible JSteg)"))
-                    if (hints.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        BasicText(
-                            t("可疑线索：", "可疑線索：", "Hints: ") + hints.joinToString(t("、", "、", ", ")),
-                            style = TextStyle(color = Color(0xFFFF7A00), fontSize = 12.sp)
-                        )
-                    }
-                    if (isJpeg && dctResult != null) {
-                        Spacer(Modifier.height(4.dp))
-                        if (dctResult!!.sampleLow) {
-                            BasicText(
-                                t("JPEG DCT 系数：样本不足（图像过小，统计不可靠）", "JPEG DCT 係數：樣本不足（圖像過小，統計不可靠）", "JPEG DCT coeffs: sample too small (unreliable)"),
-                                style = TextStyle(color = SuSub, fontSize = 12.sp)
+                FeatureSection(
+                    title = t("诊断结论", "診斷結論", "Verdict"),
+                    subtitle = tag,
+                    icon = MiuixIcons.Symbol.Security1
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(levelColor.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Security1),
+                                    contentDescription = null,
+                                    tint = levelColor,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                detectTitle(r, dctP, hit),
+                                style = TextStyle(color = SuTitle, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp),
+                                modifier = Modifier.weight(1f)
                             )
-                        } else {
-                            BasicText(
-                                t("JPEG DCT 系数：", "JPEG DCT 係數：", "JPEG DCT coeffs: ") +
-                                        String.format("%.0f%%", (dctResult?.pMax ?: 0f) * 100f) +
-                                        t("（≥60% 疑似 JSteg 嵌入）", "（≥60% 疑似 JSteg 嵌入）", " (>60% JSteg)") +
-                                        t("　零系数 ", "　零係數 ", "  zero ") + String.format("%.0f%%", (dctResult?.zeroRatio ?: 0f) * 100f),
-                                style = TextStyle(color = if ((dctResult?.pMax ?: 0f) > 0.3f) Color(0xFFFF7A00) else SuSub, fontSize = 12.sp)
+                            Spacer(Modifier.width(8.dp))
+                            FeatureBadge(tag, levelColor, solid = true)
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        Text(
+                            detectSubtitle(r, dctP, hit),
+                            style = TextStyle(color = SuSub, fontSize = 12.5.sp, lineHeight = 18.sp)
+                        )
+
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            t("关键指标", "關鍵指標", "Key metrics"),
+                            style = TextStyle(color = SuTitle, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        )
+                        Spacer(Modifier.height(8.dp))
+
+                        val metrics = ArrayList<Triple<String, String, Boolean>>()
+                        metrics.add(Triple(t("LSB bit0 相同率", "LSB bit0 相同率", "LSB bit0 match"), String.format("%.1f%%", r.lsbMatchRatio * 100f), false))
+                        metrics.add(Triple(t("LSB bit1 相同率", "LSB bit1 相同率", "LSB bit1 match"), String.format("%.1f%%", r.lsbMatchRatio1 * 100f), false))
+                        metrics.add(Triple(
+                            t("LSB 卡方 R/G/B", "LSB 卡方 R/G/B", "Chi-square R/G/B"),
+                            if (r.lsbSampleLow) t("样本不足", "樣本不足", "Too small")
+                            else String.format("%.0f%% / %.0f%% / %.0f%%", r.chiPR * 100f, r.chiPG * 100f, r.chiPB * 100f),
+                            !r.lsbSampleLow && r.chiPMax > 0.95f
+                        ))
+                        metrics.add(Triple(
+                            t("分通道 bit0 R/G/B", "分通道 bit0 R/G/B", "bit0 per channel R/G/B"),
+                            String.format("%.0f%% / %.0f%% / %.0f%%", r.chRatioR * 100f, r.chRatioG * 100f, r.chRatioB * 100f),
+                            false
+                        ))
+                        metrics.add(Triple(t("Alpha 半透明率", "Alpha 半透明率", "Alpha translucent"), String.format("%.1f%%", r.alphaTransRatio * 100f), false))
+                        metrics.add(Triple(t("灰度像素", "灰度像素", "Gray pixels"), String.format("%.1f%%", r.grayRatio * 100f), false))
+                        if (isJpeg) {
+                            val dct = dctResult
+                            if (dct == null || dct.sampleLow) {
+                                metrics.add(Triple(t("JPEG DCT 系数", "JPEG DCT 係數", "JPEG DCT coeffs"), t("样本不足", "樣本不足", "Too small"), false))
+                            } else {
+                                metrics.add(Triple(t("JPEG DCT 系数", "JPEG DCT 係數", "JPEG DCT coeffs"), String.format("%.0f%%", dct.pMax * 100f), dct.pMax > 0.3f))
+                                metrics.add(Triple(t("DCT 零系数占比", "DCT 零係數佔比", "DCT zero ratio"), String.format("%.0f%%", dct.zeroRatio * 100f), false))
+                            }
+                        }
+                        val metricRows = metrics.chunked(2)
+                        metricRows.forEachIndexed { rowIdx, row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { (label, value, warn) ->
+                                    FeatureMetricCard(
+                                        label = label,
+                                        value = value,
+                                        tint = if (warn) SuWarn else MiuixTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                            if (rowIdx != metricRows.lastIndex) Spacer(Modifier.height(8.dp))
+                        }
+
+                        if (r.hasMagic && r.payloadBytes != null) {
+                            Spacer(Modifier.height(8.dp))
+                            FeatureMetricCard(
+                                label = t("载荷长度", "載荷長度", "Payload length"),
+                                value = formatSize(r.payloadBytes) + if (r.encrypted == true) t("（已加密）", "（已加密）", " (encrypted)") else "",
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
+
+                        val hints = ArrayList<String>()
+                        if (hit != null) hints.add(t("图夹容器结构特征：", "圖夾容器結構特徵：", "Tujia container signature: ") + hit.detail)
+                        if (r.racStrong) hints.add(t("RAC 分块调制特征明显（8×8 网格三通道同步调制）", "RAC 分塊調製特徵明顯（8×8 網格三通道同步調製）", "Strong RAC block-modulation signature"))
+                        if (r.blocky) hints.add(t("分块痕迹（疑似 RAC 分块调制）", "分塊痕跡（疑似 RAC 分塊調製）", "Blocking artifact (possible RAC)"))
+                        if (r.highContrast) hints.add(t("高对比直方图（疑似光棱双显）", "高對比直方圖（疑似光棱雙顯）", "High-contrast histogram (possible Prism)"))
+                        if (r.chiPMax > 0.95f) hints.add(t("低位分布异常均匀（疑似顺序 LSB 嵌入）", "低位分佈異常均勻（疑似順序 LSB 嵌入）", "Uniform low bits (possible sequential LSB)"))
+                        if (isJpeg && dctP != null && dctP > 0.3f) hints.add(t("DCT 系数分布异常（疑似 JSteg 嵌入）", "DCT 係數分佈異常（疑似 JSteg 嵌入）", "Abnormal DCT coeffs (possible JSteg)"))
+
+                        if (hints.isNotEmpty()) {
+                            Spacer(Modifier.height(14.dp))
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(SuWarn.copy(alpha = 0.10f))
+                                    .padding(13.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    FeatureIconTile(MiuixIcons.Symbol.Info, SuWarn, 24.dp)
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(
+                                        t("可疑线索", "可疑線索", "Suspicious clues"),
+                                        style = TextStyle(color = SuWarn, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
+                                Spacer(Modifier.height(7.dp))
+                                hints.forEach { h ->
+                                    Row(Modifier.padding(vertical = 2.dp)) {
+                                        Text("•", style = TextStyle(color = SuWarn, fontSize = 12.5.sp, fontWeight = FontWeight.Bold))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(h, style = TextStyle(color = SuTitle, fontSize = 12.5.sp, lineHeight = 18.sp), modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (r.hasMagic && r.payloadBytes != null) {
-                        Spacer(Modifier.height(4.dp))
-                        BasicText(
-                            t("载荷长度：", "載荷長度：", "Payload: ") + formatSize(r.payloadBytes) +
-                                    if (r.encrypted == true) t("（已加密）", "（已加密）", " (encrypted)") else "",
-                            style = TextStyle(color = SuSub, fontSize = 12.sp)
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    SuiteGhostButton(t("重新检测", "重新檢測", "Re-analyze"), SuBlue) { runDetect() }
                 }
+                FeatureSecondaryButton(
+                    text = t("重新检测", "重新檢測", "Re-analyze"),
+                    icon = MiuixIcons.Symbol.Refresh,
+                    enabled = !analyzing,
+                    onClick = { runDetect() },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-            if (status.isNotEmpty()) {
-                BasicText(status, style = TextStyle(color = SuSub, fontSize = 13.sp))
-            }
-            Spacer(Modifier.height(72.dp))
+
+            FeatureNote(
+                text = t("提示：加密或低容量嵌入可能被漏检；结论仅基于统计特征，不能作为唯一依据。", "提示：加密或低容量嵌入可能被漏檢；結論僅基於統計特徵，不能作為唯一依據。", "Encrypted or low-payload embedding may evade detection; statistical hints only."),
+                icon = MiuixIcons.Symbol.Info
+            )
         }
     }
 }
@@ -275,7 +372,8 @@ private fun isLossyFormat(bytes: ByteArray): Boolean {
     return jpeg || webp
 }
 
-private fun detectLevel(r: StegDetect.Result, dctP: Float? = null): Int = when {
+private fun detectLevel(r: StegDetect.Result, dctP: Float? = null, hit: TujiaTank.ContainerHit? = null): Int = when {
+    hit != null -> 1
     r.hasMagic -> 1
     r.racStrong -> 2
     r.alphaTransRatio > 0.15f && r.grayRatio > 0.8f -> 2
@@ -287,8 +385,9 @@ private fun detectLevel(r: StegDetect.Result, dctP: Float? = null): Int = when {
 }
 
 @Composable
-private fun detectTitle(r: StegDetect.Result, dctP: Float? = null): String = when (detectLevel(r, dctP)) {
-    1 -> t("检测到 LSB 隐写", "檢測到 LSB 隱寫", "LSB steganography detected")
+private fun detectTitle(r: StegDetect.Result, dctP: Float? = null, hit: TujiaTank.ContainerHit? = null): String = when (detectLevel(r, dctP, hit)) {
+    1 -> if (hit != null) t("检测到图夹隐写", "檢測到圖夾隱寫", "Tujia steganography detected")
+    else t("检测到 LSB 隐写", "檢測到 LSB 隱寫", "LSB steganography detected")
     2 -> if (r.racStrong)
         t("检测到 RAC 分块调制", "檢測到 RAC 分塊調製", "RAC block modulation detected")
     else
@@ -299,8 +398,11 @@ private fun detectTitle(r: StegDetect.Result, dctP: Float? = null): String = whe
 }
 
 @Composable
-private fun detectSubtitle(r: StegDetect.Result, dctP: Float? = null): String = when (detectLevel(r, dctP)) {
-    1 -> t("图片位流含图隐套件魔数，确认是 LSB 藏图", "圖片位流含圖隱套件魔數，確認是 LSB 藏圖", "Bit stream carries the suite magic; confirmed LSB image")
+private fun detectSubtitle(r: StegDetect.Result, dctP: Float? = null, hit: TujiaTank.ContainerHit? = null): String = when (detectLevel(r, dctP, hit)) {
+    1 -> if (hit != null)
+        t("载体结构符合图夹特征：", "載體結構符合圖夾特徵：", "Container matches Tujia signature: ") + hit.detail +
+            t("（无需解密即可确认）", "（無需解密即可確認）", " (confirmed without decryption)")
+    else t("图片位流含图隐套件魔数，确认是 LSB 藏图", "圖片位流含圖隱套件魔數，確認是 LSB 藏圖", "Bit stream carries the suite magic; confirmed LSB image")
     2 -> if (r.racStrong)
         t("8×8 网格三通道同步大幅调制，符合 RAC 双显特征", "8×8 網格三通道同步大幅調製，符合 RAC 雙顯特徵", "8x8 grid with synchronized RGB shifts; matches RAC dual-image")
     else
@@ -319,8 +421,8 @@ private fun detectSubtitle(r: StegDetect.Result, dctP: Float? = null): String = 
 }
 
 @Composable
-private fun detectBadge(r: StegDetect.Result, dctP: Float? = null): Pair<String, Color> = when (detectLevel(r, dctP)) {
-    1, 2 -> Pair(t("确定", "確定", "Confirmed"), Color(0xFFE5484D))
-    3, 4 -> Pair(t("疑似", "疑似", "Suspected"), Color(0xFFFF7A00))
-    else -> Pair(t("未发现", "未發現", "None"), Color(0xFF00A3C4))
+private fun detectBadge(r: StegDetect.Result, dctP: Float? = null, hit: TujiaTank.ContainerHit? = null): Pair<String, Color> = when (detectLevel(r, dctP, hit)) {
+    1, 2 -> Pair(t("确定", "確定", "Confirmed"), SuDanger)
+    3, 4 -> Pair(t("疑似", "疑似", "Suspected"), SuWarn)
+    else -> Pair(t("未发现", "未發現", "None"), SuSuccess)
 }

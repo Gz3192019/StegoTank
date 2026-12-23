@@ -1,7 +1,7 @@
 package com.setgo.tank.core;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * RAC-Hide 核心编解码（与 src/core.js 一致）。
@@ -33,15 +33,10 @@ public final class TuyinCore {
         public Options() { }
     }
 
-    private static final Map<Integer, TuyinReedSolomon> RS_CACHE = new HashMap<>();
+    private static final Map<Integer, TuyinReedSolomon> RS_CACHE = new ConcurrentHashMap<>();
 
     private static TuyinReedSolomon rsFor(int nsym) {
-        TuyinReedSolomon codec = RS_CACHE.get(nsym);
-        if (codec == null) {
-            codec = new TuyinReedSolomon(nsym);
-            RS_CACHE.put(nsym, codec);
-        }
-        return codec;
+        return RS_CACHE.computeIfAbsent(nsym, TuyinReedSolomon::new);
     }
 
     private static Options normalizeOptions(Options options) {
@@ -186,6 +181,7 @@ public final class TuyinCore {
         // 消除原版 rulerField(float WxH)/rulerRgb(double 3xWxH)/gray(double WxH) 三个全图大数组，
         // 内存峰值与图片尺寸解耦（仅剩 data 与 out 两份 byte[]），逐像素结果与原版完全一致。
         double[] lattice = TuyinRuler.lattice(width, height);
+        TuyinRuler.Sampler sampler = new TuyinRuler.Sampler(lattice, width, height);
         double room = 255 - 2 * o.marginMin;
         int blockSize = TuyinConstants.BLOCK_SIZE;
         byte[] out = new byte[width * height * 4];
@@ -194,7 +190,11 @@ public final class TuyinCore {
         double[] rgbBlockR = new double[blk];
         double[] rgbBlockG = new double[blk];
         double[] rgbBlockB = new double[blk];
-        double[][] block = new double[blockSize][blockSize];
+        // 扁平数组 + 复用缓冲（替代 double[][] 与每块 DCT 的多层小数组分配）
+        double[] block = new double[blk];
+        double[] coeffs = new double[blk];
+        double[] modulated = new double[blk];
+        double[] dctTmp = new double[blk];
 
         for (int by = 0; by < bh; by++) {
             for (int bx = 0; bx < bw; bx++) {
@@ -204,7 +204,7 @@ public final class TuyinCore {
                     if (slotBits[base + p] >= 0) { used = true; break; }
                 }
 
-                // 1) 逐像素标尺 + 灰度（块级暂存，替代整图 rulerField/rulerRgb/gray）
+                // 1) 逐像素标尺 + 灰度（预计算采样表，块级暂存）
                 for (int i = 0; i < blockSize; i++) {
                     int py = by * blockSize + i;
                     for (int j = 0; j < blockSize; j++) {
@@ -216,7 +216,7 @@ public final class TuyinCore {
                         double y = 0.299 * r + 0.587 * g + 0.114 * b;
                         double cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
                         double cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b
-                                + TuyinRuler.sample(lattice, width, height, px, py);
+                                + sampler.at(px, py);
                         if (cb < 0) cb = 0;
                         else if (cb > 255) cb = 255;
                         double ncr = cr - 128;
@@ -236,33 +236,31 @@ public final class TuyinCore {
                 if (used) {
                     double bmn = Double.POSITIVE_INFINITY;
                     double bmx = Double.NEGATIVE_INFINITY;
-                    for (int i = 0; i < blockSize; i++) {
-                        for (int j = 0; j < blockSize; j++) {
-                            double v = grayBlock[i * blockSize + j] - 128;
-                            block[i][j] = v;
-                            if (v < bmn) bmn = v;
-                            if (v > bmx) bmx = v;
-                        }
+                    for (int bi = 0; bi < blk; bi++) {
+                        double v = grayBlock[bi] - 128;
+                        block[bi] = v;
+                        if (v < bmn) bmn = v;
+                        if (v > bmx) bmx = v;
                     }
                     if (bmx - bmn > room) {
                         double mid = (bmn + bmx) / 2;
                         double scale = room / (bmx - bmn);
-                        for (int i = 0; i < blockSize; i++) {
-                            for (int j = 0; j < blockSize; j++) {
-                                block[i][j] = mid + (block[i][j] - mid) * scale;
-                            }
+                        for (int bi = 0; bi < blk; bi++) {
+                            block[bi] = mid + (block[bi] - mid) * scale;
                         }
                     }
 
-                    double[][] coeffs = TuyinDct.dct2d(block);
+                    TuyinDct.dct2dFlat(block, coeffs, dctTmp);
                     for (int p = 0; p < o.ppb; p++) {
                         int bit = slotBits[base + p];
                         if (bit < 0) continue;
                         int[][] pair = TuyinConstants.COEFFICIENT_PAIRS[p];
                         int[] a = pair[0];
                         int[] bIdx = pair[1];
-                        double c1 = coeffs[a[0]][a[1]];
-                        double c2 = coeffs[bIdx[0]][bIdx[1]];
+                        int ia = a[0] * blockSize + a[1];
+                        int ib = bIdx[0] * blockSize + bIdx[1];
+                        double c1 = coeffs[ia];
+                        double c2 = coeffs[ib];
                         double d = c1 - c2;
                         double avgMag = (Math.abs(c1) + Math.abs(c2)) / 2;
                         double margin = Math.min(Math.max(o.marginMin, o.marginGain * avgMag), o.marginMax);
@@ -270,45 +268,41 @@ public final class TuyinCore {
                         if (bit == 1 && d >= target) continue;
                         if (bit == 0 && d <= target) continue;
                         double delta = (target - d) / 2;
-                        coeffs[a[0]][a[1]] += delta;
-                        coeffs[bIdx[0]][bIdx[1]] -= delta;
+                        coeffs[ia] += delta;
+                        coeffs[ib] -= delta;
                     }
 
-                    double[][] modulated = TuyinDct.idct2d(coeffs);
+                    TuyinDct.idct2dFlat(coeffs, modulated, dctTmp);
                     double mn = Double.POSITIVE_INFINITY;
                     double mx = Double.NEGATIVE_INFINITY;
-                    for (int i = 0; i < blockSize; i++) {
-                        for (int j = 0; j < blockSize; j++) {
-                            double v = modulated[i][j];
-                            if (v < mn) mn = v;
-                            if (v > mx) mx = v;
-                        }
+                    for (int bi = 0; bi < blk; bi++) {
+                        double v = modulated[bi];
+                        if (v < mn) mn = v;
+                        if (v > mx) mx = v;
                     }
                     double shift = 0;
                     if (mx > 127) shift = 127 - mx;
                     else if (mn < -128) shift = -128 - mn;
-                    for (int i = 0; i < blockSize; i++) {
-                        for (int j = 0; j < blockSize; j++) {
-                            grayBlock[i * blockSize + j] = modulated[i][j] + shift + 128;
-                        }
+                    for (int bi = 0; bi < blk; bi++) {
+                        grayBlock[bi] = modulated[bi] + shift + 128;
                     }
                 }
 
-                // 3) 输出重建（块级）
+                // 3) 输出重建（块级，打包返回避免每像素分配 int[3]）
                 for (int i = 0; i < blockSize; i++) {
                     int py = by * blockSize + i;
                     for (int j = 0; j < blockSize; j++) {
                         int px = bx * blockSize + j;
                         int idx = py * width + px;
                         int bi = i * blockSize + j;
-                        int[] rgb = TuyinColor.reconstructRgb(
+                        int packed = TuyinColor.reconstructRgbPacked(
                             (int) Math.round(rgbBlockR[bi]),
                             (int) Math.round(rgbBlockG[bi]),
                             (int) Math.round(rgbBlockB[bi]),
                             grayBlock[bi]);
-                        out[idx * 4] = (byte) rgb[0];
-                        out[idx * 4 + 1] = (byte) rgb[1];
-                        out[idx * 4 + 2] = (byte) rgb[2];
+                        out[idx * 4] = (byte) ((packed >>> 16) & 0xff);
+                        out[idx * 4 + 1] = (byte) ((packed >>> 8) & 0xff);
+                        out[idx * 4 + 2] = (byte) (packed & 0xff);
                         out[idx * 4 + 3] = (byte) 255;
                     }
                 }
@@ -334,25 +328,30 @@ public final class TuyinCore {
         int pairCount = TuyinConstants.COEFFICIENT_PAIRS.length;
         int[] allDeltas = new int[totalBlocks * pairCount];
         int blockSize = TuyinConstants.BLOCK_SIZE;
-        double[][] block = new double[blockSize][blockSize];
+        int blk = blockSize * blockSize;
+        double[] block = new double[blk];
+        double[] coeffs = new double[blk];
+        double[] dctTmp = new double[blk];
         for (int by = 0; by < bh; by++) {
             for (int bx = 0; bx < bw; bx++) {
                 for (int i = 0; i < blockSize; i++) {
+                    int row = i * blockSize;
                     for (int j = 0; j < blockSize; j++) {
                         int idx = (by * blockSize + i) * width + (bx * blockSize + j);
                         int r = data[idx * 4] & 0xff;
                         int g = data[idx * 4 + 1] & 0xff;
                         int b = data[idx * 4 + 2] & 0xff;
-                        block[i][j] = 0.299 * r + 0.587 * g + 0.114 * b - 128;
+                        block[row + j] = 0.299 * r + 0.587 * g + 0.114 * b - 128;
                     }
                 }
-                double[][] coeffs = TuyinDct.dct2d(block);
+                TuyinDct.dct2dFlat(block, coeffs, dctTmp);
                 int base = (by * bw + bx) * pairCount;
                 for (int p = 0; p < pairCount; p++) {
                     int[][] pair = TuyinConstants.COEFFICIENT_PAIRS[p];
                     int[] a = pair[0];
                     int[] bIdx = pair[1];
-                    allDeltas[base + p] = (int) Math.round(coeffs[a[0]][a[1]] - coeffs[bIdx[0]][bIdx[1]]);
+                    allDeltas[base + p] = (int) Math.round(
+                            coeffs[a[0] * blockSize + a[1]] - coeffs[bIdx[0] * blockSize + bIdx[1]]);
                 }
             }
         }
@@ -373,14 +372,8 @@ public final class TuyinCore {
             }
 
             for (int repeat = 1; repeat <= 5; repeat++) {
-                byte[] firstBits;
-                if (repeat > 1) {
-                    byte[] raw = TuyinInterleave.deinterleave(slotBits, rmax, TuyinConstants.CODEWORD_BITS * repeat);
-                    firstBits = new byte[TuyinConstants.CODEWORD_BITS];
-                    for (int i = 0; i < TuyinConstants.CODEWORD_BITS; i++) firstBits[i] = raw[i * repeat];
-                } else {
-                    firstBits = TuyinInterleave.deinterleave(slotBits, rmax, TuyinConstants.CODEWORD_BITS);
-                }
+                // v1.0.31：repeat > 1 时按多数表决合并重复位（原先只取 raw[i*repeat] 首份，纠错能力浪费）
+                byte[] firstBits = deinterleaveMajority(slotBits, rmax, TuyinConstants.CODEWORD_BITS, repeat);
                 byte[] firstBytes = TuyinBits.bitsToBytes(firstBits);
 
                 for (int nsym = 8; nsym <= 64; nsym++) {
@@ -433,16 +426,24 @@ public final class TuyinCore {
         }
     }
 
+    /** 反交织并按 repeat 多数表决合并：重复编码的各位任一受损仍可恢复，提升抗缩放/压缩能力。 */
+    private static byte[] deinterleaveMajority(byte[] slotBits, int rmax, int bitCount, int repeat) {
+        if (repeat <= 1) return TuyinInterleave.deinterleave(slotBits, rmax, bitCount);
+        byte[] raw = TuyinInterleave.deinterleave(slotBits, rmax, bitCount * repeat);
+        byte[] out = new byte[bitCount];
+        int half = (repeat + 1) / 2;
+        for (int i = 0; i < bitCount; i++) {
+            int ones = 0;
+            int off = i * repeat;
+            for (int r = 0; r < repeat; r++) ones += raw[off + r] & 1;
+            out[i] = (byte) (ones >= half ? 1 : 0);
+        }
+        return out;
+    }
+
     private static byte[] decodeStream(byte[] slotBits, int rmax, int repeat,
                                        int numCodewords, int messageBytes, TuyinReedSolomon codec) {
-        byte[] allBits;
-        if (repeat > 1) {
-            byte[] raw = TuyinInterleave.deinterleave(slotBits, rmax, numCodewords * TuyinConstants.CODEWORD_BITS * repeat);
-            allBits = new byte[numCodewords * TuyinConstants.CODEWORD_BITS];
-            for (int j = 0; j < allBits.length; j++) allBits[j] = raw[j * repeat];
-        } else {
-            allBits = TuyinInterleave.deinterleave(slotBits, rmax, numCodewords * TuyinConstants.CODEWORD_BITS);
-        }
+        byte[] allBits = deinterleaveMajority(slotBits, rmax, numCodewords * TuyinConstants.CODEWORD_BITS, repeat);
         byte[] allBytes = TuyinBits.bitsToBytes(allBits);
         byte[] payload = new byte[numCodewords * messageBytes];
         for (int c = 0; c < numCodewords; c++) {

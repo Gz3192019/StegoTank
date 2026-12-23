@@ -1,6 +1,8 @@
 package com.setgo.tank
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
@@ -24,8 +26,18 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Document
+import top.yukonga.miuix.kmp.icon.symbol.Extract
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Image
+import top.yukonga.miuix.kmp.icon.symbol.Lock
+import top.yukonga.miuix.kmp.icon.symbol.Reset
+import top.yukonga.miuix.kmp.icon.symbol.Save
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +66,8 @@ import com.setgo.tank.core.UnifiedHistory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.setgo.tank.ui.SuiteImmersivePage
+import com.setgo.tank.ui.LocalSuiteTopInset
 
 /** LSB 隐写二级页：把文本或任意文件藏进 PNG 像素末位（2-bit/通道），可选密码加密。 */
 @Composable
@@ -164,8 +178,7 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
         val cap = LsbTank.capacityOf(c.width * c.height)
         val pwd = password
         val encrypted = pwd.isNotBlank()
-        val headBits = 8 * 8 + if (encrypted) 16 * 8 else 0
-        if (data.size * 8 + headBits > cap * 8) {
+        if (LsbTank.encodedSizeOf(data.size, encrypted) > cap) {
             status = t("内容超出图片容量（可用 ", "內容超出圖片容量（可用 ", "Payload exceeds capacity (") + formatSize(cap) + t("）", "）", ")")
             return
         }
@@ -211,244 +224,277 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(SuBg)) {
-        SuiteFadingTopBar(
-            title = t("LSB 隐写", "LSB 隱寫", "LSB Stegano"),
-            scrollOffset = scrollState.value.toFloat(),
-            onBack = onBack
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SuiteModeSwitch(
-                mode = mode,
-                onMode = { mode = it },
-                leftLabel = t("嵌入", "嵌入", "Encode"),
-                rightLabel = t("提取", "提取", "Decode")
+val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height) } ?: 0
+    val payloadBytes = if (textMode) textInput.toByteArray(Charsets.UTF_8) else fileBytes
+    val payloadNeed = payloadBytes?.let { LsbTank.encodedSizeOf(it.size, password.isNotBlank()) } ?: 0
+    val overflow = payloadBytes != null && payloadBytes.isNotEmpty() && payloadNeed > plainCap
+    val usageFrac = if (payloadBytes != null && payloadBytes.isNotEmpty() && plainCap > 0) {
+        (payloadNeed.toFloat() / plainCap).coerceIn(0f, 1f)
+    } else 0f
+
+    SuiteImmersivePage(
+        title = t("LSB 隐写", "LSB 隱寫", "LSB Stegano"),
+        onBack = onBack,
+        trailing = {
+            SuiteTopAction(
+                text = t("历史", "歷史", "History"),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+                onClick = onOpenHistory,
             )
-            SuiteCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenHistory)
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        BasicText(t("历史记录", "歷史記錄", "History"), style = TextStyle(color = SuTitle, fontSize = 14.sp, fontWeight = FontWeight.Medium))
-                        BasicText(t("查看所有功能的操作记录", "查看所有功能的操作記錄", "View all feature history"), style = TextStyle(color = SuSub, fontSize = 12.sp))
-                    }
-                    BasicText("›", style = TextStyle(color = SuSub, fontSize = 22.sp), modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-            SuiteCard {
-                SuiteTileRow(
-                    t("原理", "原理", "How it works"),
-                    t("把文字或文件的每一位写进 PNG 像素通道的末 2 位，肉眼几乎看不出差异；只能存无损图（PNG）", "把文字或檔案的每一位寫進 PNG 像素通道的末 2 位，肉眼幾乎看不出差異；只能存無損圖（PNG）", "Each bit of your text/file is stored in the 2 low bits of PNG pixel channels; lossless PNG only"))
-                { }
-            }
-            if (!mode) {
-                SuitePickCard(
-                    title = t("载体图片 · 选 PNG", "載體圖片 · 選 PNG", "Carrier (PNG)"),
-                    hint = t("点击选择承载图片", "點擊選擇承載圖片", "Tap to pick the carrier image"),
-                    color = Color(0xFF00A3C4),
-                    bmp = carrierBmp,
-                    onClick = { pickCarrier.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        },
+        belowBar = {
+            FeatureModeBar(
+                tabs = listOf(t("嵌入", "嵌入", "Encode"), t("提取", "提取", "Decode")),
+                selected = if (mode) 1 else 0,
+                onSelect = { mode = it == 1 }
+            )
+        },
+    ) {
+        FeatureColumn(scrollState = scrollState, topExtra = FeatureUi.ModeBarHeight) {
+            FeatureHero(
+                headline = t("藏在像素末位的隐形信封", "藏在像素末位的隱形信封", "An invisible envelope in the lowest bits"),
+                body = t("把文字或文件写进 PNG 通道末 2 位，肉眼几乎看不出差别；可再用密码加密。", "把文字或檔案寫進 PNG 通道末 2 位，肉眼幾乎看不出差別；可再用密碼加密。", "Hide text or files in the low 2 bits of PNG channels, optionally encrypted."),
+                icon = MiuixIcons.Symbol.Image,
+                tint = SuBlue,
+                badges = listOf(
+                    t("PNG 无损", "PNG 無損", "PNG lossless"),
+                    if (password.isNotBlank()) t("AES-256-GCM", "AES-256-GCM", "AES-256-GCM") else t("可选加密", "可選加密", "Optional encryption"),
+                    t("端侧运算", "端側運算", "On-device")
                 )
-                SuiteCard {
-                    SuiteTileRow(t("嵌入内容", "嵌入內容", "Payload"), t("文字或任意文件（不超过图片容量）", "文字或任意檔案（不超過圖片容量）", "Text or any file (within capacity)")) { }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SuiteSegButton(t("文本", "文本", "Text"), textMode, { textMode = true }, Modifier.weight(1f))
-                        SuiteSegButton(t("文件", "檔案", "File"), !textMode, { textMode = false }, Modifier.weight(1f))
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    if (textMode) {
-                        LsbTextField(
-                            value = textInput,
-                            onValueChange = { textInput = it },
-                            placeholder = t("输入要隐藏的文字…", "輸入要隱藏的文字…", "Type the text to hide…"),
-                            singleLine = false,
-                            minHeight = 96.dp
+            )
+
+            if (!mode) {
+                FeatureStage(
+                    label = t("载体图片", "載體圖片", "Carrier image"),
+                    bmp = carrierBmp,
+                    placeholderTitle = t("选择一张 PNG 载体图", "選擇一張 PNG 載體圖", "Choose a PNG carrier"),
+                    placeholderHint = t("图片越大，可嵌入的文字与文件容量越高", "圖片越大，可嵌入的文字與檔案容量越高", "Larger images hold more text and files"),
+                    onPick = { pickCarrier.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    accent = SuBlue,
+                    required = true,
+                    onClear = { carrierBmp = null; resultBmp = null; status = "" }
+                )
+
+                FeatureSection(
+                    title = t("嵌入内容", "嵌入內容", "Payload"),
+                    subtitle = t("文本 / 文件任选其一", "文字 / 檔案任選其一", "Text or file"),
+                    icon = MiuixIcons.Symbol.Document
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        FeatureSegmented(
+                            options = listOf(t("文本", "文字", "Text"), t("文件", "檔案", "File")),
+                            selected = if (textMode) 0 else 1,
+                            onSelect = { textMode = it == 0 }
                         )
-                        Spacer(Modifier.height(6.dp))
-                        BasicText(
-                            t("已输入 ", "已輸入 ", "Text: ") + textInput.toByteArray(Charsets.UTF_8).size + t(" 字节", " 字節", " B"),
-                            style = TextStyle(color = SuSub, fontSize = 12.sp)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(SuSegBg)
-                                .clickable { pickFile.launch(arrayOf("application/octet-stream")) }
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            BasicText(
-                                if (fileBytes != null) fileName + t("（", "（", " (") + formatSize(fileBytes!!.size) + t("）", "）", ")")
-                                else t("点击选择要隐藏的文件", "點擊選擇要隱藏的檔案", "Tap to pick a file to hide"),
-                                style = TextStyle(color = if (fileBytes != null) SuTitle else SuSub, fontSize = 13.sp)
+                        Spacer(Modifier.height(11.dp))
+                        if (textMode) {
+                            FeatureTextField(
+                                value = textInput,
+                                onValueChange = { textInput = it },
+                                placeholder = t("输入要隐藏的文字…", "輸入要隱藏的文字…", "Type the text to hide…"),
+                                singleLine = false,
+                                minHeight = 108.dp
                             )
-                        }
-                    }
-                }
-                SuiteCard {
-                    SuiteTileRow(t("密码（可选）", "密碼（可選）", "Password (optional)"), t("留空不加密；提取时需输入相同密码", "留空不加密；提取時需輸入相同密碼", "Leave blank = no encryption; same password needed to decode")) { }
-                    Spacer(Modifier.height(10.dp))
-                    LsbTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        placeholder = t("输入密码…", "輸入密碼…", "Enter a password…"),
-                        singleLine = true,
-                        password = true
-                    )
-                }
-                val cc = carrierBmp
-                if (cc != null) {
-                    val cap = LsbTank.capacityOf(cc.width * cc.height)
-                    val data = if (textMode) textInput.toByteArray(Charsets.UTF_8) else fileBytes
-                    val need = data?.let { it.size + 8 + if (password.isNotBlank()) 16 else 0 } ?: 0
-                    val overflow = data != null && data.isNotEmpty() && need > cap
-                    val frac = if (data != null && data.isNotEmpty() && cap > 0) (need.toFloat() / cap).coerceIn(0f, 1f) else 0f
-                    Column {
-                        // 容量进度池
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(SuSegBg)
-                        ) {
+                            Spacer(Modifier.height(7.dp))
+                            Text(
+                                t("已输入 ", "已輸入 ", "Text: ") + textInput.toByteArray(Charsets.UTF_8).size + t(" 字节", " 字節", " B"),
+                                style = TextStyle(color = SuSub, fontSize = 11.5.sp)
+                            )
+                        } else {
                             Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(frac)
-                                    .height(10.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(if (overflow) Color(0xFFE5484D) else suiteAccent)
-                            )
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MiuixTheme.colorScheme.surfaceVariant)
+                            ) {
+                                FeatureFilePickerRow(
+                                    title = t("选择一个要隐藏的文件", "選擇一個要隱藏的檔案", "Choose a file to hide"),
+                                    selectedName = fileName.takeIf { fileBytes != null },
+                                    selectedSize = fileBytes?.let { formatSize(it.size) },
+                                    buttonText = t("选择", "選擇", "Choose"),
+                                    onClick = { pickFile.launch(arrayOf("application/octet-stream")) }
+                                )
+                            }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        BasicText(
-                            t("已用 ", "已用 ", "Used ") + formatSize(need) + t(" / 容量 ", " / 容量 ", " / cap ") + formatSize(cap) +
-                                    if (data != null && data.isNotEmpty()) String.format("（%.0f%%）", need.toFloat() / cap * 100f) else "",
-                            style = TextStyle(color = if (overflow) Color(0xFFE5484D) else SuSub, fontSize = 12.sp)
-                        )
                     }
-                }
-                SuiteMainButton(t("生成 LSB 图", "生成 LSB 圖", "Generate"), enabled = carrierBmp != null) { runEncode() }
-                if (resultBmp != null) {
-                    SuiteResultCard(
-                        title = t("嵌入结果", "嵌入結果", "Result"),
-                        bmp = resultBmp,
-                        emptyHint = ""
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            SuiteGhostButton(t("保存到相册", "保存到相冊", "Save"), SuBlue) { requestSave(resultBmp, "lsb_embed.png") }
-                        }
-                        Box(Modifier.weight(1f)) {
-                            SuiteGhostButton(t("重置", "重置", "Reset"), Color(0xFFE5484D)) {
-                                resultBmp = null; carrierBmp = null; textInput = ""; fileBytes = null; fileName = ""; status = ""
+                    if (carrierBmp != null) {
+                        FeatureDivider()
+                        Column(Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    t("容量占用", "容量佔用", "Capacity"),
+                                    style = TextStyle(color = SuTitle, fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    formatSize(payloadNeed) + " / " + formatSize(plainCap) +
+                                        if (payloadBytes != null && payloadBytes.isNotEmpty()) String.format("  %.0f%%", payloadNeed.toFloat() / plainCap * 100f) else "",
+                                    style = TextStyle(color = if (overflow) SuDanger else SuSub, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MiuixTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(usageFrac)
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (overflow) SuDanger else MiuixTheme.colorScheme.primary)
+                                )
+                            }
+                            if (overflow) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    t("内容超出容量，请换更大的图或缩短内容", "內容超出容量，請換更大的圖或縮短內容", "Too large — use a bigger image or shorter payload"),
+                                    style = TextStyle(color = SuDanger, fontSize = 11.5.sp)
+                                )
                             }
                         }
                     }
                 }
-            } else {
-                SuitePickCard(
-                    title = t("选择 LSB 图片", "選擇 LSB 圖片", "Pick LSB image"),
-                    hint = t("点击选择要提取的图片", "點擊選擇要提取的圖片", "Tap to pick the image to decode"),
-                    color = Color(0xFF00A3C4),
-                    bmp = stegoBmp,
-                    onClick = { pickStego.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                )
-                SuiteCard {
-                    SuiteTileRow(t("密码", "密碼", "Password"), t("嵌入时设置了密码则必须输入", "嵌入時設置了密碼則必須輸入", "Required if the payload was encrypted")) { }
-                    Spacer(Modifier.height(10.dp))
-                    LsbTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        placeholder = t("输入密码…（未加密可留空）", "輸入密碼…（未加密可留空）", "Password… (blank if unencrypted)"),
-                        singleLine = true,
-                        password = true
-                    )
-                }
-                SuiteMainButton(t("提取内容", "提取內容", "Decode"), enabled = stegoBmp != null) { runExtract() }
-                if (stegoBmp != null) {
-                    SuiteGhostButton(t("重置", "重置", "Reset"), Color(0xFFE5484D)) {
-                        stegoBmp = null; extractedText = null; extractedBytes = null; status = ""
+
+                FeatureSection(
+                    title = t("加密保护", "加密保護", "Encryption"),
+                    subtitle = t("可选 · 端侧加密", "可選 · 端側加密", "Optional · on-device"),
+                    icon = MiuixIcons.Symbol.Lock
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        FeatureTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            placeholder = t("设置密码…（留空不加密）", "設定密碼…（留空不加密）", "Set password… (blank = none)"),
+                            password = true
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            t("写入采用 PBKDF2 + AES-256-GCM；提取时需输入相同密码。", "寫入採用 PBKDF2 + AES-256-GCM；提取時需輸入相同密碼。", "PBKDF2 + AES-256-GCM; enter the same password to decode."),
+                            style = TextStyle(color = SuSub, fontSize = 11.5.sp, lineHeight = 16.sp)
+                        )
                     }
                 }
+
+                FeatureStatus(status, loading = status.startsWith("正在"))
+                FeaturePrimaryButton(
+                    text = t("生成 LSB 图片", "生成 LSB 圖片", "Generate LSB image"),
+                    icon = MiuixIcons.Symbol.Lock,
+                    enabled = carrierBmp != null && payloadBytes != null && payloadBytes.isNotEmpty() && !overflow,
+                    loading = status.startsWith("正在"),
+                    onClick = { runEncode() }
+                )
+
+                if (resultBmp != null) {
+                    FeatureResultCard(
+                        title = t("嵌入结果", "嵌入結果", "Result"),
+                        bmp = resultBmp,
+                        subtitle = t("无损 PNG · 可直接分享", "無損 PNG · 可直接分享", "Lossless PNG · ready to share"),
+                        badge = t("已完成", "已完成", "Done")
+                    ) {
+                        FeatureResultActions(
+                            primaryText = t("保存到相册", "保存到相冊", "Save to gallery"),
+                            primaryIcon = MiuixIcons.Symbol.Save,
+                            onPrimary = { requestSave(resultBmp, "lsb_embed.png") },
+                            secondary = listOf(
+                                Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
+                                    resultBmp = null; carrierBmp = null; textInput = ""; fileBytes = null; fileName = ""; status = ""
+                                }
+                            )
+                        )
+                    }
+                }
+            } else {
+                FeatureStage(
+                    label = t("LSB 图片", "LSB 圖片", "LSB image"),
+                    bmp = stegoBmp,
+                    placeholderTitle = t("选择要提取的 LSB 图片", "選擇要提取的 LSB 圖片", "Choose an LSB image to decode"),
+                    placeholderHint = t("支持本工具生成的 PNG，或经明文通道转发后的原图", "支援本工具生成的 PNG，或經明文通道轉發後的原圖", "PNG made by this tool, or forwarded unchanged"),
+                    onPick = { pickStego.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    accent = SuBlue,
+                    required = true,
+                    onClear = { stegoBmp = null; extractedText = null; extractedBytes = null; status = "" }
+                )
+
+                FeatureSection(
+                    title = t("解密密码", "解密密碼", "Password"),
+                    subtitle = t("未加密可留空", "未加密可留空", "Blank if unencrypted"),
+                    icon = MiuixIcons.Symbol.Lock
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        FeatureTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            placeholder = t("输入密码…（未加密可留空）", "輸入密碼…（未加密可留空）", "Password… (blank if unencrypted)"),
+                            password = true
+                        )
+                    }
+                }
+
+                FeatureStatus(status, loading = status.startsWith("正在"))
+                FeaturePrimaryButton(
+                    text = t("提取内容", "提取內容", "Decode payload"),
+                    icon = MiuixIcons.Symbol.Extract,
+                    enabled = stegoBmp != null,
+                    loading = status.startsWith("正在"),
+                    onClick = { runExtract() }
+                )
+
                 if (extractedText != null) {
-                    SuiteCard {
-                        SuiteTileRow(t("提取的文字", "提取的文字", "Decoded text"), "") { }
-                        Spacer(Modifier.height(10.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(SuSegBg)
-                                .padding(12.dp)
-                        ) {
-                            BasicText(extractedText ?: "", style = TextStyle(color = SuTitle, fontSize = 13.sp))
+                    FeatureSection(
+                        title = t("提取结果", "提取結果", "Decoded result"),
+                        subtitle = t("文本", "文字", "Text"),
+                        icon = MiuixIcons.Symbol.Document
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    t("提取的文字", "提取的文字", "Decoded text"),
+                                    style = TextStyle(color = SuTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FeatureMiniAction(
+                                    text = t("复制", "複製", "Copy"),
+                                    icon = MiuixIcons.Symbol.Copy
+                                ) {
+                                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("tuyin_lsb_text", extractedText.orEmpty()))
+                                    status = t("已复制文字", "已複製文字", "Text copied")
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            FeatureOutputText(extractedText ?: "")
                         }
                     }
                 }
                 if (extractedBytes != null) {
-                    SuiteCard {
-                        SuiteTileRow(
-                            t("提取的文件", "提取的檔案", "Decoded file"),
-                            t("大小：", "大小：", "Size: ") + formatSize(extractedBytes!!.size)
-                        ) { }
-                        Spacer(Modifier.height(10.dp))
-                        SuiteGhostButton(t("保存文件", "儲存檔案", "Save file"), SuBlue) {
-                            saveFileLauncher.launch("tuyin_extract.bin")
+                    FeatureSection(
+                        title = t("提取的文件", "提取的檔案", "Decoded file"),
+                        subtitle = formatSize(extractedBytes!!.size),
+                        icon = MiuixIcons.Symbol.Folder
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            FeaturePrimaryButton(
+                                text = t("保存文件", "儲存檔案", "Save file"),
+                                icon = MiuixIcons.Symbol.Save,
+                                onClick = { saveFileLauncher.launch("tuyin_extract.bin") }
+                            )
                         }
                     }
                 }
+                if (stegoBmp != null || extractedText != null || extractedBytes != null) {
+                    FeatureSecondaryButton(
+                        text = t("重置", "重置", "Reset"),
+                        icon = MiuixIcons.Symbol.Reset,
+                        danger = true,
+                        onClick = { stegoBmp = null; extractedText = null; extractedBytes = null; status = "" },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
-            if (status.isNotEmpty()) {
-                BasicText(status, style = TextStyle(color = SuSub, fontSize = 13.sp))
-            }
-            Spacer(Modifier.height(72.dp))
         }
     }
-}
-
-/** LSB 页输入框：圆角底色 + 占位符，支持多行与密码遮罩 */
-@Composable
-private fun LsbTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    singleLine: Boolean = true,
-    minHeight: androidx.compose.ui.unit.Dp = 48.dp,
-    password: Boolean = false
-) {
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = singleLine,
-        textStyle = TextStyle(color = SuTitle, fontSize = 14.sp),
-        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = minHeight)
-            .clip(RoundedCornerShape(12.dp))
-            .background(SuSegBg)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        decorationBox = { inner ->
-            Box {
-                if (value.isEmpty()) BasicText(placeholder, style = TextStyle(color = SuSub, fontSize = 14.sp))
-                inner()
-            }
-        }
-    )
 }

@@ -2,6 +2,9 @@ package com.setgo.tank.core;
 
 /** 颜色助手（BT.601），与 src/color.js 一致。 */
 public final class TuyinColor {
+    private static final int[] ORDER_CHANNEL = { 1, 0, 2 };
+    private static final double[] ORDER_WEIGHT = { 0.587, 0.299, 0.114 };
+
     private TuyinColor() { }
 
     /** 从 RGBA 字节数组提取亮度平面。 */
@@ -18,6 +21,15 @@ public final class TuyinColor {
 
     /** 重建 RGB：让 BT.601 亮度尽可能等于 targetY，同时保留原色度。 */
     public static int[] reconstructRgb(int r, int g, int b, double targetY) {
+        int packed = reconstructRgbPacked(r, g, b, targetY);
+        return new int[] { (packed >>> 16) & 0xff, (packed >>> 8) & 0xff, packed & 0xff };
+    }
+
+    /**
+     * 同 reconstructRgb，但返回 0xRRGGBB 打包值（零分配：替代每像素 new int[3] + order 二维数组）。
+     * 计算步骤与顺序完全一致，结果逐位相同。
+     */
+    public static int reconstructRgbPacked(int r, int g, int b, double targetY) {
         double luma = 0.299 * r + 0.587 * g + 0.114 * b;
         double delta = targetY - luma;
         double r2 = clamp255(r + delta);
@@ -25,11 +37,11 @@ public final class TuyinColor {
         double b2 = clamp255(b + delta);
 
         double error = targetY - (0.299 * r2 + 0.587 * g2 + 0.114 * b2);
-        double[][] order = { { 1, 0.587 }, { 0, 0.299 }, { 2, 0.114 } };
-        for (int k = 0; k < order.length && Math.abs(error) > 0.35; k++) {
-            int channel = (int) order[k][0];
-            double weight = order[k][1];
-            double value = clamp255(current(r2, g2, b2, channel) + error / weight);
+        for (int k = 0; k < ORDER_CHANNEL.length && Math.abs(error) > 0.35; k++) {
+            int channel = ORDER_CHANNEL[k];
+            double weight = ORDER_WEIGHT[k];
+            double cur = channel == 0 ? r2 : channel == 1 ? g2 : b2;
+            double value = clamp255(cur + error / weight);
             if (channel == 0) r2 = value;
             else if (channel == 1) g2 = value;
             else b2 = value;
@@ -59,13 +71,7 @@ public final class TuyinColor {
                 }
             }
         }
-        return new int[] { bestR, bestG, bestB };
-    }
-
-    private static double current(double r, double g, double b, int channel) {
-        if (channel == 0) return r;
-        if (channel == 1) return g;
-        return b;
+        return (bestR << 16) | (bestG << 8) | bestB;
     }
 
     private static double clamp255(double v) {

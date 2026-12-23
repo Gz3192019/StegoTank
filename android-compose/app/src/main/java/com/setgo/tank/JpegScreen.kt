@@ -25,10 +25,21 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Document
+import top.yukonga.miuix.kmp.icon.symbol.Extract
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Image
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Lock
+import top.yukonga.miuix.kmp.icon.symbol.Reset
+import top.yukonga.miuix.kmp.icon.symbol.Save
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,10 +63,12 @@ import com.setgo.tank.core.TuyinImages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.setgo.tank.ui.SuiteImmersivePage
+import com.setgo.tank.ui.LocalSuiteTopInset
 
 /** JPEG 隐写（JSteg）二级页：把文本/文件藏进 JPEG 的 DCT 系数末位，可抵抗再压缩。 */
 @Composable
-fun JpegScreen(onBack: () -> Unit) {
+fun JpegScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -72,8 +85,17 @@ fun JpegScreen(onBack: () -> Unit) {
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
     var stegoFile by remember { mutableStateOf<ByteArray?>(null) }
     var stegoName by remember { mutableStateOf("") }
+    var stegoPreview by remember { mutableStateOf<Bitmap?>(null) }
     var extractedText by remember { mutableStateOf<String?>(null) }
     var extractedBytes by remember { mutableStateOf<ByteArray?>(null) }
+    // 容量计算要跑全图 DCT，放到后台线程并缓存，避免在主线程重组时卡顿
+    var carrierCap by remember { mutableStateOf(0) }
+    LaunchedEffect(carrierBmp) {
+        val b = carrierBmp
+        carrierCap = if (b == null) 0 else withContext(Dispatchers.Default) {
+            runCatching { JpegTank.capacityOf(b) }.getOrDefault(0)
+        }
+    }
 
     var pendingSave by remember { mutableStateOf<(() -> Unit)?>(null) }
     val writePermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -108,7 +130,12 @@ fun JpegScreen(onBack: () -> Unit) {
                 val bytes = withContext(Dispatchers.Default) {
                     context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 }
-                if (bytes != null) { stegoFile = bytes; stegoName = uri.lastPathSegment ?: "image.jpg" }
+                if (bytes != null) {
+                    stegoFile = bytes; stegoName = uri.lastPathSegment ?: "image.jpg"
+                    stegoPreview = withContext(Dispatchers.Default) {
+                        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                    }
+                }
             } catch (e: Exception) { status = t("读取 JPEG 失败：", "讀取 JPEG 失敗：", "Failed to read JPEG: ") + e.message }
         }
     }
@@ -154,7 +181,7 @@ fun JpegScreen(onBack: () -> Unit) {
                 previewBmp = withContext(Dispatchers.Default) {
                     runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
                 }
-                val cap = JpegTank.capacityOf(c)
+                val cap = carrierCap.takeIf { it > 0 } ?: withContext(Dispatchers.Default) { JpegTank.capacityOf(c) }
                 status = if (password.isNotBlank()) t("嵌入完成（已加密）· 生成 JPEG ", "嵌入完成（已加密）· 生成 JPEG ", "Done (encrypted) · JPEG ") + formatSize(bytes.size) + t(" / 容量 ", " / 容量 ", " / cap ") + formatSize(cap)
                 else t("嵌入完成 · 生成 JPEG ", "嵌入完成 · 生成 JPEG ", "Done · JPEG ") + formatSize(bytes.size) + t(" / 容量 ", " / 容量 ", " / cap ") + formatSize(cap)
             } catch (e: Exception) {
@@ -191,243 +218,224 @@ fun JpegScreen(onBack: () -> Unit) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(SuBg)) {
-        SuiteFadingTopBar(
-            title = t("JPEG 隐写", "JPEG 隱寫", "JPEG Stegano"),
-            scrollOffset = scrollState.value.toFloat(),
-            onBack = onBack
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SuiteModeSwitch(
-                mode = mode,
-                onMode = { mode = it },
-                leftLabel = t("嵌入", "嵌入", "Encode"),
-                rightLabel = t("提取", "提取", "Decode")
+SuiteImmersivePage(
+        title = t("JPEG 隐写", "JPEG 隱寫", "JPEG Stegano"),
+        onBack = onBack,
+        trailing = {
+            SuiteTopAction(
+                text = t("历史", "歷史", "History"),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+                onClick = onOpenHistory,
             )
-            SuiteCard {
-                SuiteTileRow(
-                    t("原理", "原理", "How it works"),
-                    t("把数据藏进 JPEG 压缩后的 DCT 系数末位（JSteg）。JPEG 本身是有损格式，藏完再被普通方式压缩也能存活；产物必须是 JPEG 文件，别走会重新压缩的转发通道", "把資料藏進 JPEG 壓縮後的 DCT 係數末位（JSteg）。JPEG 本身是有損格式，藏完再被普通方式壓縮也能存活；產物必須是 JPEG 檔案，別走會重新壓縮的轉發通道", "Bits hide in quantized DCT coefficients (JSteg). JPEG is lossy by design, so the payload survives ordinary re-compression; keep it as a JPEG file and send it as an original file"))
-                { }
-            }
-            if (!mode) {
-                SuitePickCard(
-                    title = t("载体图片", "載體圖片", "Carrier"),
-                    hint = t("点击选择图片（将转成 JPEG）", "點擊選擇圖片（將轉成 JPEG）", "Tap to pick an image (re-encoded as JPEG)"),
-                    color = Color(0xFF00A3C4),
-                    bmp = carrierBmp,
-                    onClick = { pickCarrier.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        },
+        belowBar = {
+            FeatureModeBar(
+                tabs = listOf(t("嵌入", "嵌入", "Encode"), t("提取", "提取", "Decode")),
+                selected = if (mode) 1 else 0,
+                onSelect = { mode = it == 1 }
+            )
+        },
+    ) {
+        FeatureColumn(scrollState = scrollState, topExtra = FeatureUi.ModeBarHeight) {
+            FeatureHero(
+                headline = t("写进 JPEG 频域的暗线", "寫進 JPEG 頻域的暗線", "A hidden thread in JPEG frequency"),
+                body = t("把文字或文件藏进 DCT 系数末位，重新着色也不易丢失；输出仍是标准 JPEG。", "把文字或檔案藏進 DCT 係數末位，重新著色也不易遺失；輸出仍是標準 JPEG。", "Payload lives in LSBs of DCT coefficients; output stays a standard JPEG."),
+                icon = MiuixIcons.Symbol.Image,
+                tint = Color(0xFF6C5CE7),
+                badges = listOf(
+                    t("DCT 系数", "DCT 係數", "DCT coefficients"),
+                    t("抗再压缩", "抗再壓縮", "Recompress-resistant"),
+                    t("JPEG 输出", "JPEG 輸出", "JPEG output")
                 )
-                val cc = carrierBmp
-                if (cc != null) {
-                    val cap = JpegTank.capacityOf(cc)
-                    val data = if (textMode) textInput.toByteArray(Charsets.UTF_8) else fileBytes
-                    val need = data?.let { it.size + 8 + if (password.isNotBlank()) 16 else 0 } ?: 0
-                    val overflow = data != null && data.isNotEmpty() && need > cap
-                    Column {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(SuSegBg)
-                        ) {
+            )
+
+            if (!mode) {
+                FeatureStage(
+                    label = t("载体图片", "載體圖片", "Carrier image"),
+                    bmp = carrierBmp,
+                    placeholderTitle = t("选择一张照片作为载体", "選擇一張照片作為載體", "Choose a carrier photo"),
+                    placeholderHint = if (carrierCap > 0) t("当前可嵌入约 ", "目前可嵌入約 ", "About ") + formatSize(carrierCap) else t("会先计算 DCT 容量，再决定能否嵌入", "會先計算 DCT 容量，再決定能否嵌入", "DCT capacity is calculated after picking"),
+                    onPick = { pickCarrier.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    accent = Color(0xFF6C5CE7),
+                    required = true,
+                    onClear = { carrierBmp = null; jpegBytes = null; previewBmp = null; status = "" }
+                )
+
+                FeatureSection(
+                    title = t("嵌入内容", "嵌入內容", "Payload"),
+                    subtitle = t("文本 / 文件任选其一", "文字 / 檔案任選其一", "Text or file"),
+                    icon = MiuixIcons.Symbol.Document
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        FeatureSegmented(
+                            options = listOf(t("文本", "文字", "Text"), t("文件", "檔案", "File")),
+                            selected = if (textMode) 0 else 1,
+                            onSelect = { textMode = it == 0 }
+                        )
+                        Spacer(Modifier.height(11.dp))
+                        if (textMode) {
+                            FeatureTextField(
+                                value = textInput,
+                                onValueChange = { textInput = it },
+                                placeholder = t("输入要隐藏的文字…", "輸入要隱藏的文字…", "Type the text to hide…"),
+                                singleLine = false,
+                                minHeight = 108.dp
+                            )
+                            Spacer(Modifier.height(7.dp))
+                            Text(
+                                t("已输入 ", "已輸入 ", "Text: ") + textInput.toByteArray(Charsets.UTF_8).size + t(" 字节", " 字節", " B") +
+                                    if (carrierCap > 0) t(" · 容量约 ", " · 容量約 ", " · capacity ") + formatSize(carrierCap) else "",
+                                style = TextStyle(color = SuSub, fontSize = 11.5.sp)
+                            )
+                        } else {
                             Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(if (cap > 0) (need.toFloat() / cap).coerceIn(0f, 1f) else 0f)
-                                    .height(10.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(if (overflow) Color(0xFFE5484D) else suiteAccent)
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        BasicText(
-                            t("已用 ", "已用 ", "Used ") + formatSize(need) + t(" / 容量 ", " / 容量 ", " / cap ") + formatSize(cap) +
-                                    if (data != null && data.isNotEmpty()) String.format("（%.0f%%）", need.toFloat() / cap * 100f) else "",
-                            style = TextStyle(color = if (overflow) Color(0xFFE5484D) else SuSub, fontSize = 12.sp)
-                        )
-                    }
-                }
-                SuiteCard {
-                    SuiteTileRow(t("嵌入内容", "嵌入內容", "Payload"), t("文本或任意文件（不超过容量）", "文本或任意檔案（不超過容量）", "Text or any file (within capacity)")) { }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SuiteSegButton(t("文本", "文本", "Text"), textMode, { textMode = true }, Modifier.weight(1f))
-                        SuiteSegButton(t("文件", "檔案", "File"), !textMode, { textMode = false }, Modifier.weight(1f))
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    if (textMode) {
-                        JpegTextField(
-                            value = textInput,
-                            onValueChange = { textInput = it },
-                            placeholder = t("输入要隐藏的文字…", "輸入要隱藏的文字…", "Type the text to hide…"),
-                            singleLine = false,
-                            minHeight = 96.dp
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        BasicText(
-                            t("已输入 ", "已輸入 ", "Text: ") + textInput.toByteArray(Charsets.UTF_8).size + t(" 字节", " 字節", " B"),
-                            style = TextStyle(color = SuSub, fontSize = 12.sp)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(SuSegBg)
-                                .clickable { pickFile.launch(arrayOf("application/octet-stream")) }
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            BasicText(
-                                if (fileBytes != null) fileName + t("（", "（", " (") + formatSize(fileBytes!!.size) + t("）", "）", ")")
-                                else t("点击选择要隐藏的文件", "點擊選擇要隱藏的檔案", "Tap to pick a file to hide"),
-                                style = TextStyle(color = if (fileBytes != null) SuTitle else SuSub, fontSize = 13.sp)
-                            )
-                        }
-                    }
-                }
-                SuiteCard {
-                    SuiteTileRow(t("密码（可选）", "密碼（可選）", "Password (optional)"), t("留空不加密；提取时需输入相同密码", "留空不加密；提取時需輸入相同密碼", "Leave blank = no encryption; same password needed to decode")) { }
-                    Spacer(Modifier.height(10.dp))
-                    JpegTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        placeholder = t("输入密码…", "輸入密碼…", "Enter a password…"),
-                        singleLine = true,
-                        password = true
-                    )
-                }
-                SuiteMainButton(t("生成 JPEG", "生成 JPEG", "Generate JPEG"), enabled = carrierBmp != null) { runEncode() }
-                if (jpegBytes != null && previewBmp != null) {
-                    SuiteResultCard(
-                        title = t("嵌入结果", "嵌入結果", "Result"),
-                        bmp = previewBmp,
-                        emptyHint = ""
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            SuiteGhostButton(t("保存到相册", "保存到相冊", "Save"), SuBlue) { requestSave(jpegBytes, "jpeg_stego.jpg") }
-                        }
-                        Box(Modifier.weight(1f)) {
-                            SuiteGhostButton(t("重置", "重置", "Reset"), Color(0xFFE5484D)) {
-                                jpegBytes = null; previewBmp = null; carrierBmp = null; textInput = ""; fileBytes = null; fileName = ""; status = ""
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MiuixTheme.colorScheme.surfaceVariant)
+                            ) {
+                                FeatureFilePickerRow(
+                                    title = t("选择一个要隐藏的文件", "選擇一個要隱藏的檔案", "Choose a file to hide"),
+                                    selectedName = fileName.takeIf { fileBytes != null },
+                                    selectedSize = fileBytes?.let { formatSize(it.size) },
+                                    buttonText = t("选择", "選擇", "Choose"),
+                                    onClick = { pickFile.launch(arrayOf("application/octet-stream")) }
+                                )
                             }
                         }
                     }
-                    SuiteCard {
-                        SuiteTileRow(t("转发提示", "轉發提示", "Share tip"), t("发送时选「原图」或以文件方式发送，勿走再次压缩的通道", "發送時選「原圖」或以檔案方式發送，勿走再次壓縮的通道", "Send as original / as a file; avoid re-compressing channels")) { }
-                    }
                 }
-            } else {
-                SuiteCard {
-                    SuiteTileRow(t("选择 JPEG 文件", "選擇 JPEG 檔案", "Pick JPEG file"), t("必须是本工具生成的 JSteg JPEG", "必須是本工具生成的 JSteg JPEG", "Must be a JSteg JPEG made by this tool")) { }
-                    Spacer(Modifier.height(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SuSegBg)
-                            .clickable { pickJpeg.launch(arrayOf("image/jpeg", "image/jpg")) }
-                            .padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        BasicText(
-                            if (stegoFile != null) stegoName + t("（", "（", " (") + formatSize(stegoFile!!.size) + t("）", "）", ")")
-                            else t("点击选择 JSteg JPEG 文件", "點擊選擇 JSteg JPEG 檔案", "Tap to pick the JSteg JPEG file"),
-                            style = TextStyle(color = if (stegoFile != null) SuTitle else SuSub, fontSize = 13.sp)
+
+                FeatureSection(
+                    title = t("加密保护", "加密保護", "Encryption"),
+                    subtitle = t("可选 · 端侧加密", "可選 · 端側加密", "Optional · on-device"),
+                    icon = MiuixIcons.Symbol.Lock
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        FeatureTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            placeholder = t("设置密码…（留空不加密）", "設定密碼…（留空不加密）", "Set password… (blank = none)"),
+                            password = true
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            t("写入采用 PBKDF2 + AES-256-GCM；提取时需输入相同密码。", "寫入採用 PBKDF2 + AES-256-GCM；提取時需輸入相同密碼。", "PBKDF2 + AES-256-GCM; enter the same password to decode."),
+                            style = TextStyle(color = SuSub, fontSize = 11.5.sp, lineHeight = 16.sp)
                         )
                     }
                 }
-                SuiteCard {
-                    SuiteTileRow(t("密码", "密碼", "Password"), t("嵌入时设置了密码则必须输入", "嵌入時設置了密碼則必須輸入", "Required if the payload was encrypted")) { }
-                    Spacer(Modifier.height(10.dp))
-                    JpegTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        placeholder = t("输入密码…（未加密可留空）", "輸入密碼…（未加密可留空）", "Password… (blank if unencrypted)"),
-                        singleLine = true,
-                        password = true
+
+                FeatureStatus(status, loading = status.startsWith("正在"))
+                FeaturePrimaryButton(
+                    text = t("生成 JPEG 隐写图", "生成 JPEG 隱寫圖", "Generate JPEG"),
+                    icon = MiuixIcons.Symbol.Lock,
+                    enabled = carrierBmp != null,
+                    loading = status.startsWith("正在"),
+                    onClick = { runEncode() }
+                )
+
+                if (jpegBytes != null && previewBmp != null) {
+                    FeatureResultCard(
+                        title = t("嵌入结果", "嵌入結果", "Result"),
+                        bmp = previewBmp,
+                        subtitle = t("标准 JPEG · 可直接分享", "標準 JPEG · 可直接分享", "Standard JPEG · ready to share"),
+                        badge = t("已完成", "已完成", "Done")
+                    ) {
+                        FeatureResultActions(
+                            primaryText = t("保存到相册", "保存到相冊", "Save to gallery"),
+                            primaryIcon = MiuixIcons.Symbol.Save,
+                            onPrimary = { requestSave(jpegBytes, "jpeg_stego.jpg") },
+                            secondary = listOf(
+                                Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
+                                    jpegBytes = null; previewBmp = null; carrierBmp = null; textInput = ""; fileBytes = null; fileName = ""; status = ""
+                                }
+                            )
+                        )
+                    }
+                    FeatureNote(
+                        text = t("转发提示：发送时请选择「原图」或以文件发送，避免二次压缩把频域数据洗掉。", "轉發提示：發送時請選擇「原圖」或以檔案發送，避免二次壓縮把頻域資料洗掉。", "Share tip: send as “Original” or as a file; re-compression may erase the DCT payload."),
+                        icon = MiuixIcons.Symbol.Info
                     )
                 }
-                SuiteMainButton(t("提取内容", "提取內容", "Decode"), enabled = stegoFile != null) { runExtract() }
+            } else {
+                FeatureStage(
+                    label = t("JSteg JPEG", "JSteg JPEG", "JSteg JPEG"),
+                    bmp = stegoPreview,
+                    placeholderTitle = t("选择本工具生成的 JPEG", "選擇本工具生成的 JPEG", "Choose a JSteg JPEG"),
+                    placeholderHint = t("必须是本工具生成的 JSteg 文件，普通 JPEG 无法提取", "必須是本工具生成的 JSteg 檔案，普通 JPEG 無法提取", "Must be made by this tool; ordinary JPEGs cannot be decoded"),
+                    onPick = { pickJpeg.launch(arrayOf("image/jpeg", "image/jpg")) },
+                    accent = Color(0xFF6C5CE7),
+                    required = true,
+                    onClear = { stegoFile = null; stegoName = ""; stegoPreview = null; extractedText = null; extractedBytes = null; status = "" }
+                )
                 if (stegoFile != null) {
-                    SuiteGhostButton(t("重置", "重置", "Reset"), Color(0xFFE5484D)) {
-                        stegoFile = null; extractedText = null; extractedBytes = null; status = ""
+                    FeatureNote(
+                        text = stegoName + " · " + formatSize(stegoFile!!.size),
+                        icon = MiuixIcons.Symbol.Document
+                    )
+                }
+
+                FeatureSection(
+                    title = t("解密密码", "解密密碼", "Password"),
+                    subtitle = t("未加密可留空", "未加密可留空", "Blank if unencrypted"),
+                    icon = MiuixIcons.Symbol.Lock
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        FeatureTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            placeholder = t("输入密码…（未加密可留空）", "輸入密碼…（未加密可留空）", "Password… (blank if unencrypted)"),
+                            password = true
+                        )
                     }
                 }
+
+                FeatureStatus(status, loading = status.startsWith("正在"))
+                FeaturePrimaryButton(
+                    text = t("提取内容", "提取內容", "Decode payload"),
+                    icon = MiuixIcons.Symbol.Extract,
+                    enabled = stegoFile != null,
+                    loading = status.startsWith("正在"),
+                    onClick = { runExtract() }
+                )
+
                 if (extractedText != null) {
-                    SuiteCard {
-                        SuiteTileRow(t("提取的文字", "提取的文字", "Decoded text"), "") { }
-                        Spacer(Modifier.height(10.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(SuSegBg)
-                                .padding(12.dp)
-                        ) {
-                            BasicText(extractedText ?: "", style = TextStyle(color = SuTitle, fontSize = 13.sp))
+                    FeatureSection(
+                        title = t("提取结果", "提取結果", "Decoded result"),
+                        subtitle = t("文本", "文字", "Text"),
+                        icon = MiuixIcons.Symbol.Document
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            FeatureOutputText(extractedText ?: "")
                         }
                     }
                 }
                 if (extractedBytes != null) {
-                    SuiteCard {
-                        SuiteTileRow(
-                            t("提取的文件", "提取的檔案", "Decoded file"),
-                            t("大小：", "大小：", "Size: ") + formatSize(extractedBytes!!.size)
-                        ) { }
-                        Spacer(Modifier.height(10.dp))
-                        SuiteGhostButton(t("保存文件", "儲存檔案", "Save file"), SuBlue) {
-                            saveFileLauncher.launch("tuyin_extract.bin")
+                    FeatureSection(
+                        title = t("提取的文件", "提取的檔案", "Decoded file"),
+                        subtitle = formatSize(extractedBytes!!.size),
+                        icon = MiuixIcons.Symbol.Folder
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            FeaturePrimaryButton(
+                                text = t("保存文件", "儲存檔案", "Save file"),
+                                icon = MiuixIcons.Symbol.Save,
+                                onClick = { saveFileLauncher.launch("tuyin_extract.bin") }
+                            )
                         }
                     }
                 }
+                if (stegoFile != null || extractedText != null || extractedBytes != null) {
+                    FeatureSecondaryButton(
+                        text = t("重置", "重置", "Reset"),
+                        icon = MiuixIcons.Symbol.Reset,
+                        danger = true,
+                        onClick = { stegoFile = null; stegoName = ""; stegoPreview = null; extractedText = null; extractedBytes = null; status = "" },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
-            if (status.isNotEmpty()) {
-                BasicText(status, style = TextStyle(color = SuSub, fontSize = 13.sp))
-            }
-            Spacer(Modifier.height(72.dp))
         }
     }
-}
-
-/** JPEG 页输入框：圆角底色 + 占位符，支持多行与密码遮罩 */
-@Composable
-private fun JpegTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    singleLine: Boolean = true,
-    minHeight: androidx.compose.ui.unit.Dp = 48.dp,
-    password: Boolean = false
-) {
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = singleLine,
-        textStyle = TextStyle(color = SuTitle, fontSize = 14.sp),
-        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = minHeight)
-            .clip(RoundedCornerShape(12.dp))
-            .background(SuSegBg)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        decorationBox = { inner ->
-            Box {
-                if (value.isEmpty()) BasicText(placeholder, style = TextStyle(color = SuSub, fontSize = 14.sp))
-                inner()
-            }
-        }
-    )
 }

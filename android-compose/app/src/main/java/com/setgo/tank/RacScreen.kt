@@ -31,10 +31,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import androidx.compose.runtime.Composable
@@ -54,6 +55,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.setgo.tank.ui.LocalSuiteTopInset
+import com.setgo.tank.ui.SuiteImmersivePage
+import com.setgo.tank.ui.SuiteProgress
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
@@ -66,6 +70,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardColors
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Data
+import top.yukonga.miuix.kmp.icon.symbol.Extract
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.MagicClone
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Reset
+import top.yukonga.miuix.kmp.icon.symbol.Resolution
+import top.yukonga.miuix.kmp.icon.symbol.Save
+import top.yukonga.miuix.kmp.icon.symbol.Security1
+import top.yukonga.miuix.kmp.icon.symbol.Tune
 import java.io.ByteArrayOutputStream
 
 private val RacBg get() = SuBg
@@ -74,8 +89,9 @@ private val RacSub get() = SuSub
 private val RacBlue get() = suiteAccent
 /** accent 作前景文字/图标的安全色：accent 过浅（如瓷白）时退化深色，保证可读 */
 private val RacBlueFg get() = SuAccentFg
-private val RacRed = Color(0xFFE5484D)
-private val RacGreen = Color(0xFF00A854)
+private val RacRed = SuDanger
+private val RacDanger = SuDanger
+private val RacGreen = SuSuccess
 private val RacSegBg get() = SuSegBg
 
 // 封面增强档位（对齐 web coverUpscale）
@@ -120,7 +136,7 @@ private const val MAX_TARGET_PIXELS = 24_000_000L
 
 /** RAC 图隐二级页：嵌入 / 提取（功能与旧版 App 对齐，一个不差） */
 @Composable
-fun RacScreen(onBack: () -> Unit, loadPath: String? = null) {
+fun RacScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -160,7 +176,6 @@ fun RacScreen(onBack: () -> Unit, loadPath: String? = null) {
     var simRecoveredBmp by remember { mutableStateOf<Bitmap?>(null) }
     var stegoResultBmp by remember { mutableStateOf<Bitmap?>(null) }
     var extractResultBmp by remember { mutableStateOf<Bitmap?>(null) }
-    var customDialog by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
 
     // 历史记录跳转加载：把历史缩略图作为封面图载入（可继续嵌入）
@@ -446,67 +461,39 @@ fun RacScreen(onBack: () -> Unit, loadPath: String? = null) {
         doSave()
     }
 
-    if (customDialog) {
-        Dialog(onDismissRequest = { customDialog = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 44.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White)
-                    .padding(20.dp)
-            ) {
-                BasicText(t("自定义封面长边", "自訂封面長邊", "Custom cover long edge"), style = TextStyle(color = RacTitle, fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
-                Spacer(Modifier.height(16.dp))
-                NumberField(value = customInput, onValue = { customInput = it }, hint = "64 ~ 8192", modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    BasicText(t("取消", "取消", "Cancel"), style = TextStyle(color = RacSub, fontSize = 15.sp, fontWeight = FontWeight.Bold), modifier = Modifier
-                        .clickable { customDialog = false; enhanceIndex = enhancePrevIndex }.padding(12.dp))
-                    Spacer(Modifier.width(8.dp))
-                    BasicText(t("确定", "確定", "OK"), style = TextStyle(color = RacBlueFg, fontSize = 15.sp, fontWeight = FontWeight.Bold), modifier = Modifier
-                        .clickable {
-                            val v = customInput.trim().toIntOrNull()
-                            if (v != null && v in 64..8192) {
-                                enhanceCustom = v
-                                enhancePrevIndex = enhanceIndex
-                                enhanceIndex = enhanceLabels.size - 1
-                                if (coverUri != null) reapplyCover()
-                            } else {
-                                embedStatus = t("请输入 64~8192 的数字", "請輸入 64~8192 的數字", "Enter a number from 64 to 8192")
-                            }
-                            customDialog = false
-                        }
-                        .padding(12.dp))
-                }
-            }
+SuiteImmersivePage(
+        title = t("RAC 图隐", "RAC 圖隱", "RAC Stegano"),
+        onBack = onBack,
+        trailing = {
+            SuiteTopAction(
+                text = t("历史", "歷史", "History"),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+                onClick = onOpenHistory,
+            )
+        },
+        belowBar = {
+            FeatureModeBar(
+                tabs = listOf(t("嵌入", "嵌入", "Embed"), t("提取", "提取", "Extract")),
+                selected = if (mode) 0 else 1,
+                onSelect = { mode = it == 0 }
+            )
         }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(RacBg)
     ) {
-        SuiteFadingTopBar(
-            title = t("RAC 图隐", "RAC 圖隱", "RAC Stegano"),
-            scrollOffset = scrollState.value.toFloat(),
-            onBack = onBack
-        )
-        ModeSwitch(mode = mode, onMode = { mode = it })
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-        ) {
+        FeatureColumn(scrollState = scrollState, topExtra = FeatureUi.ModeBarHeight) {
+            FeatureHero(
+                headline = t("把秘密图织进封面的纹理", "把祕密圖織進封面的紋理", "Weave a secret image into the cover texture"),
+                body = t("8×8 分块 DCT 调制加空间标尺：缩放、JPEG 重压缩后仍有机会完整恢复，并可当场模拟验证。", "8×8 分塊 DCT 調製加空間標尺：縮放、JPEG 重壓縮後仍有機會完整恢復，並可當場模擬驗證。", "8×8 block DCT modulation with a spatial ruler; survives scaling and JPEG recompression."),
+                icon = MiuixIcons.Symbol.Layers,
+                tint = Color(0xFF6366F1),
+                badges = listOf(t("8×8 分块", "8×8 分塊", "8×8 blocks"), t("标尺自恢复", "標尺自恢復", "Ruler recovery"), t("通道模拟", "通道模擬", "Channel sim"))
+            )
+
             val capacity = remember(coverData, tier, showCustom, ppb, repeat, nsym) {
                 val cover = coverData
                 if (cover != null) {
                     val o = TuyinCore.Options()
-                    val t = sliderToTier(tier)
-                    o.ppb = t[0]; o.repeat = t[1]; o.nsym = t[2]
+                    val tt = sliderToTier(tier)
+                    o.ppb = tt[0]; o.repeat = tt[1]; o.nsym = tt[2]
                     if (showCustom) { o.ppb = ppb; o.repeat = repeat; o.nsym = nsym }
                     o.marginMin = 40; o.marginGain = 1.4; o.marginMax = 200
                     o.secretMax = TuyinImages.SECRET_MAX
@@ -520,6 +507,14 @@ fun RacScreen(onBack: () -> Unit, loadPath: String? = null) {
                     capacity = capacity,
                     payloadBytes = payloadBytes,
                     enhanceIndex = enhanceIndex,
+                    enhanceCustomInput = customInput,
+                    onCustomInput = { customInput = it.filter { c -> c.isDigit() } },
+                    onApplyCustom = { v ->
+                        enhanceCustom = v
+                        enhancePrevIndex = enhanceIndex
+                        enhanceIndex = enhanceLabels.size - 1
+                        if (coverUri != null) reapplyCover()
+                    },
                     tier = tier, tierName = tierName(tier),
                     showCustom = showCustom, ppb = ppb, repeat = repeat, nsym = nsym,
                     embedWorking = embedWorking, embedProgress = embedProgress, embedStatus = embedStatus,
@@ -535,7 +530,6 @@ fun RacScreen(onBack: () -> Unit, loadPath: String? = null) {
                         if (idx == enhanceLabels.size - 1) {
                             enhancePrevIndex = prev
                             customInput = if (enhanceCustom > 0) enhanceCustom.toString() else ""
-                            customDialog = true
                         } else {
                             enhancePrevIndex = idx
                             if (coverUri != null) reapplyCover()
@@ -558,13 +552,13 @@ fun RacScreen(onBack: () -> Unit, loadPath: String? = null) {
                     extractWorking = extractWorking, extractStatus = extractStatus,
                     extractResultBmp = extractResultBmp,
                     onPickStego = { pickStego.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    onManualW = { manualW = it }, onManualH = { manualH = it },
+                    onManualW = { manualW = it.filter { c -> c.isDigit() } },
+                    onManualH = { manualH = it.filter { c -> c.isDigit() } },
                     onExtract = { doExtract() },
                     onSaveExtracted = { requestSave(extractResultBmp, "tuyin-extracted") { ok -> extractStatus = if (ok) t("已保存到相册", "已保存到相冊", "Saved to gallery") else t("保存失败", "保存失敗", "Save failed") } },
                     onResetExtract = { resetExtract() }
                 )
             }
-            Spacer(Modifier.height(80.dp))
         }
     }
 }
@@ -623,310 +617,7 @@ private fun toRgb(rgba: ByteArray): ByteArray {
     return rgb
 }
 
-/* ================= UI 组件 ================= */
-
-@Composable
-private fun ModeSwitch(mode: Boolean, onMode: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(RacSegBg)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        ModeTab(t("嵌入", "嵌入", "Embed"), selected = mode, onClick = { onMode(true) })
-        ModeTab(t("提取", "提取", "Extract"), selected = !mode, onClick = { onMode(false) })
-    }
-}
-
-@Composable
-private fun RowScope.ModeTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) Color.White else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        BasicText(label, style = TextStyle(
-            color = if (selected) RacBlueFg else RacSub,
-            fontSize = 15.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-        ))
-    }
-}
-
-/** 标题 + 双行文字行（去掉单字方框头像，标题顶格）。 */
-@Composable
-private fun TileRow(title: String, subtitle: String, trailing: (@Composable () -> Unit)? = null) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            BasicText(title, style = TextStyle(color = RacTitle, fontSize = 15.sp, fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(2.dp))
-            BasicText(subtitle, style = TextStyle(color = RacSub, fontSize = 12.sp))
-        }
-        trailing?.invoke()
-    }
-}
-
-/** 信息卡容器（对齐旧版 makeCard）。 */
-@Composable
-private fun InfoCard(content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardColors(SuCardTint, RacTitle)
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp, 14.dp, 16.dp, 14.dp)) { content() }
-    }
-}
-
-/** 主按钮：蓝底胶囊。 */
-@Composable
-private fun MainButton(text: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(if (enabled) RacBlue else Color(0xFFC9C9CE))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 14.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        BasicText(text, style = TextStyle(color = RacBlue.onAccentFg(), fontSize = 15.sp, fontWeight = FontWeight.Bold))
-    }
-}
-
-/** 次按钮：白底 + 彩色描边。 */
-@Composable
-private fun GhostButton(text: String, accent: Color, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color.White)
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        BasicText(text, style = TextStyle(color = if (accent.isLight()) RacTitle else accent, fontSize = 13.sp, fontWeight = FontWeight.Bold))
-    }
-}
-
-/** 图片选择卡：未选时 16:9 长条占位，选图后卡片高度跟随图片宽高比（对齐旧版 fitImage）。 */
-@Composable
-private fun ImagePickCard(
-    title: String, hint: String, color: Color,
-    bmp: Bitmap?,
-    onClick: () -> Unit
-) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardColors(SuCardTint, RacTitle)
-    ) {
-        if (bmp == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .background(color, RoundedCornerShape(28.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        BasicText("＋", style = TextStyle(color = color.onAccentFg(), fontSize = 26.sp, fontWeight = FontWeight.Bold))
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    BasicText(title, style = TextStyle(color = RacTitle, fontSize = 16.sp, fontWeight = FontWeight.Bold))
-                    Spacer(Modifier.height(6.dp))
-                    BasicText(hint, style = TextStyle(color = RacSub, fontSize = 12.sp))
-                }
-            }
-        } else {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val ratio = bmp.height.toFloat() / bmp.width.toFloat()
-                val imgH = maxWidth * ratio
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = title,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(imgH)
-                        .padding(10.dp, 8.dp, 10.dp, 10.dp)
-                )
-            }
-        }
-    }
-}
-
-/** 结果展示卡：标题 + 图片区（高度跟随图片比例）。 */
-@Composable
-private fun ResultImageCard(title: String, bmp: Bitmap?, emptyHint: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardColors(SuCardTint, RacTitle)
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 14.dp)) {
-            BasicText(title, style = TextStyle(color = RacTitle, fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(10.dp))
-            if (bmp == null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    BasicText(emptyHint, style = TextStyle(color = RacSub, fontSize = 13.sp))
-                }
-            } else {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val ratio = bmp.height.toFloat() / bmp.width.toFloat()
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(maxWidth * ratio)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** 滑条行：左标签 + 右数值 + 滑条（对齐旧版 addParamSlider / tierSlider）。 */
-@Composable
-private fun ParamSliderRow(label: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit, leftIndent: Boolean = true) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (leftIndent) Modifier.padding(start = 58.dp) else Modifier),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        BasicText(label, style = TextStyle(color = RacSub, fontSize = 12.sp), modifier = Modifier.weight(1f))
-        BasicText("$value", style = TextStyle(color = RacTitle, fontSize = 12.sp))
-    }
-    Slider(
-        value = value.toFloat(),
-        onValueChange = { onChange(it.toInt()) },
-        valueRange = min.toFloat()..max.toFloat(),
-        colors = SliderDefaults.sliderColors(
-            foregroundColor = RacBlue,
-            backgroundColor = Color(0xFFE2E2E7),
-            thumbColor = Color.White
-        ),
-        height = 20.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (leftIndent) Modifier.padding(start = 58.dp) else Modifier)
-    )
-}
-
-/** 下拉选择字段：点击弹单选对话框。 */
-@Composable
-private fun SelectField(
-    labels: List<String>,
-    selectedIndex: Int,
-    accent: Color = RacBlue,
-    widthDp: Int = 150,
-    onChange: (Int) -> Unit
-) {
-    var dialog by remember { mutableStateOf(false) }
-    val fieldFg = if (accent.isLight()) RacTitle else accent
-    Box(
-        modifier = Modifier
-            .width(widthDp.dp)
-            .height(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFFF1F1F3))
-            .clickable { dialog = true }
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        BasicText(labels.getOrElse(selectedIndex) { "" },
-            style = TextStyle(color = fieldFg, fontSize = 13.sp, fontWeight = FontWeight.Bold))
-    }
-    if (dialog) {
-        Dialog(onDismissRequest = { dialog = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 44.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White)
-                    .padding(20.dp)
-            ) {
-                BasicText(t("请选择", "請選擇", "Select"), style = TextStyle(color = RacTitle, fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
-                Spacer(Modifier.height(8.dp))
-                labels.forEachIndexed { i, label ->
-                    val sel = i == selectedIndex
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onChange(i); dialog = false }
-                            .padding(vertical = 12.dp, horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (sel) RacBlue else Color(0xFFE8E8EC))
-                                .padding(3.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (sel) Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(RacBlue.onAccentFg()))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        BasicText(label, style = TextStyle(
-                            color = if (sel) RacBlueFg else RacTitle,
-                            fontSize = 14.sp,
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
-                        ))
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 数字输入框。 */
-@Composable
-private fun NumberField(value: String, onValue: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
-    BasicTextField(
-        value = value,
-        onValueChange = { onValue(it.filter { c -> c.isDigit() }) },
-        textStyle = TextStyle(color = RacTitle, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-        singleLine = true,
-        modifier = modifier
-            .height(46.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color.White)
-            .padding(horizontal = 10.dp),
-        decorationBox = { inner ->
-            Box(contentAlignment = Alignment.Center) {
-                if (value.isEmpty()) BasicText(hint, style = TextStyle(color = RacSub, fontSize = 13.sp))
-                inner()
-            }
-        }
-    )
-}
-
-/* ================= 嵌入面板 ================= */
+/* ================= 新版 miuix 嵌入面板 ================= */
 
 @Composable
 private fun RacEmbedPanel(
@@ -934,6 +625,9 @@ private fun RacEmbedPanel(
     secretUri: Uri?, secretBmp: Bitmap?,
     capacity: Int, payloadBytes: Int,
     enhanceIndex: Int,
+    enhanceCustomInput: String,
+    onCustomInput: (String) -> Unit,
+    onApplyCustom: (Int) -> Unit,
     tier: Int, tierName: String,
     showCustom: Boolean, ppb: Int, repeat: Int, nsym: Int,
     embedWorking: Boolean, embedProgress: Float, embedStatus: String,
@@ -951,165 +645,245 @@ private fun RacEmbedPanel(
     onScaleChange: (Int) -> Unit, onQualityChange: (Int) -> Unit,
     onSimulate: () -> Unit, onSaveSim: () -> Unit
 ) {
-    Spacer(Modifier.height(10.dp))
-    ImagePickCard(t("封面图 · 宿主", "封面圖 · 宿主", "Cover · host"), t("点击选择要藏秘密图的封面", "點擊選擇要藏祕密圖的封面", "Tap to pick the cover image"), RacBlue, coverBmp, onPickCover)
-    Spacer(Modifier.height(12.dp))
-    ImagePickCard(t("秘密图 · 被隐藏", "祕密圖 · 被隱藏", "Secret · hidden"), t("点击选择要藏进封面的图片", "點擊選擇要藏進封面的圖片", "Tap to pick the secret image"), Color(0xFF9C5BFF), secretBmp, onPickSecret)
+    val tint = Color(0xFF6366F1)
+    FeatureDualPicker(
+        title = t("选择封面与秘密图", "選擇封面與祕密圖", "Pick cover & secret"),
+        subtitle = t("封面承载，秘密图被隐藏", "封面承載，祕密圖被隱藏", "Cover carries the hidden secret"),
+        leftLabel = t("封面图", "封面圖", "Cover"),
+        leftTitle = t("宿主图", "宿主圖", "Host"),
+        leftHint = t("细节越丰富越好藏", "細節越豐富越好藏", "Richer detail hides better"),
+        leftBmp = coverBmp,
+        leftAccent = SuBlue,
+        onPickLeft = onPickCover,
+        rightLabel = t("秘密图", "祕密圖", "Secret"),
+        rightTitle = t("被隐藏", "被隱藏", "Hidden"),
+        rightHint = t("自动裁成封面比例", "自動裁成封面比例", "Cropped to cover ratio"),
+        rightBmp = secretBmp,
+        rightAccent = tint,
+        onPickRight = onPickSecret
+    )
 
-    Spacer(Modifier.height(12.dp))
-    InfoCard {
-        TileRow(t("可用容量", "可用容量", "Capacity"), t("封面可隐藏的最大字节数，随参数实时更新", "封面可隱藏的最大位元組數，隨參數即時更新", "Max bytes the cover can hide; updates with params")) {
-            BasicText("≈ ${fmtKB(capacity)}", style = TextStyle(color = RacBlueFg, fontSize = 13.sp, fontWeight = FontWeight.Bold))
-        }
-        Spacer(Modifier.height(12.dp))
-        val occupied = if (payloadBytes > 0 && capacity > 0) {
-            (payloadBytes * 100f / capacity).coerceAtMost(100f)
-        } else 0f
-        LinearProgressIndicator(
-            progress = { occupied / 100f },
-            modifier = Modifier.fillMaxWidth().padding(start = 58.dp),
-            color = RacBlue,
-            trackColor = Color(0xFFE2E2E7),
-            drawStopIndicator = {}
-        )
-        Spacer(Modifier.height(8.dp))
-        BasicText(
-            if (payloadBytes > 0 && capacity > 0) t("实际载荷：", "實際載荷：", "Payload: ") + "${fmtKB(payloadBytes)} · " + t("占用 ", "佔用 ", "uses ") + "${occupied.toInt()}%"
-            else t("实际载荷：尚未嵌入", "實際載荷：尚未嵌入", "Payload: none yet"),
-            style = TextStyle(color = RacSub, fontSize = 12.sp),
-            modifier = Modifier.padding(start = 58.dp)
-        )
-    }
-
-    Spacer(Modifier.height(12.dp))
-    InfoCard {
-        TileRow(t("封面增强", "封面增強", "Cover upscale"), t("把封面长边重采样到目标尺寸，放大可提升隐藏图清晰度", "把封面長邊重採樣到目標尺寸，放大可提升隱藏圖清晰度", "Resample the cover's long edge; upscaling sharpens the hidden image"))
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText(t("增强", "增強", "Upscale"), style = TextStyle(color = RacSub, fontSize = 13.sp), modifier = Modifier.weight(1f))
-            SelectField(enhanceLabelList(), enhanceIndex, onChange = onEnhanceChange)
-        }
-    }
-
-    Spacer(Modifier.height(12.dp))
-    InfoCard {
-        TileRow(t("画质与容量", "畫質與容量", "Quality vs capacity"), t("画质与可嵌入容量的平衡，滑动即时重算容量", "畫質與可嵌入容量的平衡，滑動即時重算容量", "Trade-off slider; capacity recalculates live")) {
-            BasicText(tierName, style = TextStyle(color = RacTitle, fontSize = 13.sp, fontWeight = FontWeight.Bold))
-        }
-        Slider(
-            value = tier.toFloat(),
-            onValueChange = { onTierChange(it.toInt()) },
-            valueRange = 0f..100f,
-            colors = SliderDefaults.sliderColors(
-                foregroundColor = RacBlue,
-                backgroundColor = Color(0xFFE2E2E7),
-                thumbColor = Color.White
-            ),
-            height = 20.dp,
-            modifier = Modifier.fillMaxWidth().padding(start = 58.dp)
-        )
-    }
-
-    Spacer(Modifier.height(12.dp))
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.White)
-            .clickable(onClick = onToggleCustom)
-            .padding(vertical = 13.dp),
-        contentAlignment = Alignment.Center
+    FeatureSection(
+        title = t("容量评估", "容量評估", "Capacity"),
+        subtitle = "≈ " + fmtKB(capacity),
+        icon = MiuixIcons.Symbol.Data
     ) {
-        BasicText(if (showCustom) t("收起参数", "收起參數", "Hide params") else t("自定义参数", "自訂參數", "Custom params"),
-            style = TextStyle(color = RacBlueFg, fontSize = 13.sp, fontWeight = FontWeight.Bold))
-    }
-    if (showCustom) {
-        Spacer(Modifier.height(4.dp))
-        InfoCard {
-            ParamSliderRow(t("每块系数对 ppb", "每塊係數對 ppb", "Coeff pairs ppb"), ppb, 1, 12, onPpbChange)
-            Spacer(Modifier.height(4.dp))
-            ParamSliderRow(t("重复 repeat", "重複 repeat", "Repeat"), repeat, 1, 5, onRepeatChange)
-            Spacer(Modifier.height(4.dp))
-            ParamSliderRow(t("校验 nsym", "校驗 nsym", "Checksum nsym"), nsym, 8, 64, onNsymChange)
-        }
-    }
-
-    Spacer(Modifier.height(16.dp))
-    MainButton(t("开始嵌入", "開始嵌入", "Embed"), enabled = coverBmp != null && secretBmp != null && !embedWorking, onClick = onEmbed)
-    Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.weight(1f)) { GhostButton(t("保存到相册", "保存到相冊", "Save"), RacBlue, onSaveStego) }
-        Box(Modifier.weight(1f)) { GhostButton(t("重置", "重置", "Reset"), RacSub, onResetEmbed) }
-    }
-    if (embedWorking) {
-        Spacer(Modifier.height(14.dp))
-        LinearProgressIndicator(
-            progress = { embedProgress },
-            modifier = Modifier.fillMaxWidth(),
-            color = RacBlue,
-            trackColor = Color(0xFFE2E2E7),
-            drawStopIndicator = {}
-        )
-        Spacer(Modifier.height(6.dp))
-        BasicText("${(embedProgress * 100).toInt()}%", style = TextStyle(color = RacSub, fontSize = 11.sp),
-            modifier = Modifier.fillMaxWidth())
-    }
-    if (embedStatus.isNotEmpty()) {
-        Spacer(Modifier.height(8.dp))
-        val embedErrPrefixes = listOf(
-            t("嵌入失败", "嵌入失敗", "Embed failed"),
-            t("秘密图太大", "祕密圖太大", "Secret too big"),
-            t("封面太小", "封面太小", "Cover too small"),
-            t("处理封面失败", "處理封面失敗", "Cover failed"),
-            t("重新处理封面失败", "重新處理封面失敗", "Re-cover failed"),
-            t("读取", "讀取", "Failed to read"),
-            t("保存失败", "保存失敗", "Save failed")
-        )
-        BasicText(embedStatus, style = TextStyle(
-            color = if (embedErrPrefixes.any { embedStatus.startsWith(it) }) RacRed else RacBlueFg,
-            fontSize = 12.sp), modifier = Modifier.fillMaxWidth())
-    }
-
-    Spacer(Modifier.height(12.dp))
-    ResultImageCard(t("隐写结果", "隱寫結果", "Stego result"), stegoResultBmp, t("嵌入完成后在这里显示", "嵌入完成後在這裡顯示", "The embedded image shows here"))
-
-    Spacer(Modifier.height(12.dp))
-    InfoCard {
-        TileRow(t("通道模拟 · 验证鲁棒性", "通道模擬 · 驗證魯棒性", "Channel sim · robustness"), t("模拟真实平台链路：缩放 → JPEG 重压缩 → 再提取", "模擬真實平台鏈路：縮放 → JPEG 重壓縮 → 再提取", "Simulates a real pipeline: scale → JPEG recompress → extract"))
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText(t("缩放", "縮放", "Scale"), style = TextStyle(color = RacSub, fontSize = 13.sp), modifier = Modifier.weight(1f))
-            SelectField(scaleLabelList(), scaleIndex, widthDp = 170, onChange = onScaleChange)
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText(t("JPEG 重压缩质量", "JPEG 重壓縮品質", "JPEG quality"), style = TextStyle(color = RacSub, fontSize = 13.sp), modifier = Modifier.weight(1f))
-            SelectField(qualityLabelList(), qualityIndex, widthDp = 170, onChange = onQualityChange)
-        }
-        Spacer(Modifier.height(14.dp))
-        MainButton(t("模拟通道并提取", "模擬通道並提取", "Simulate & extract"), enabled = !simWorking && (stegoResultBmp != null), onClick = onSimulate)
-        if (simStatus.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            val simErrPrefixes = listOf(
-                t("提取失败", "提取失敗", "Recovery failed"),
-                t("模拟失败", "模擬失敗", "Sim failed")
+        Column(Modifier.padding(14.dp)) {
+            val occupied = if (payloadBytes > 0 && capacity > 0) {
+                (payloadBytes * 100f / capacity).coerceAtMost(100f)
+            } else 0f
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    t("可隐藏载荷上限", "可隱藏載荷上限", "Hidden payload limit"),
+                    style = TextStyle(color = SuSub, fontSize = 12.sp),
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "≈ " + fmtKB(capacity),
+                    style = TextStyle(color = SuTitle, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                )
+            }
+            Spacer(Modifier.height(9.dp))
+            FeatureProgressBar(occupied / 100f)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (payloadBytes > 0 && capacity > 0) {
+                    t("实际载荷：", "實際載荷：", "Payload: ") + fmtKB(payloadBytes) + t(" · 占用 ", " · 佔用 ", " · uses ") + "${occupied.toInt()}%"
+                } else t("实际载荷：尚未嵌入", "實際載荷：尚未嵌入", "Payload: not embedded yet"),
+                style = TextStyle(color = SuSub, fontSize = 11.5.sp)
             )
-            BasicText(simStatus, style = TextStyle(
-                color = if (simErrPrefixes.any { simStatus.startsWith(it) }) RacRed else RacBlueFg,
-                fontSize = 13.sp), modifier = Modifier.fillMaxWidth())
+            if (capacity in 1..63) {
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    t("封面太小，建议换更大的封面图", "封面太小，建議換更大的封面圖", "Cover too small — pick a larger image"),
+                    style = TextStyle(color = SuDanger, fontSize = 11.5.sp)
+                )
+            }
         }
     }
-    Spacer(Modifier.height(12.dp))
-    ResultImageCard(t("传输后的图像", "傳輸後的圖像", "After channel"), simAttackedBmp, t("模拟后在这里显示被通道处理过的图像", "模擬後在這裡顯示被通道處理過的圖像", "The channel-processed image shows here"))
-    Spacer(Modifier.height(12.dp))
-    ResultImageCard(t("提取结果 · 恢复的秘密图", "提取結果 · 恢復的祕密圖", "Extracted secret"), simRecoveredBmp, t("模拟提取成功后在这里显示", "模擬提取成功後在這裡顯示", "Recovered secret shows here"))
+
+    val shortEnhance = listOf(t("不放大", "不放大", "None"), "2048", "2560", "3072", "4096", t("自定义", "自訂", "Custom"))
+    FeatureSection(
+        title = t("封面增强", "封面增強", "Cover upscale"),
+        subtitle = t("提升隐藏图清晰度", "提升隱藏圖清晰度", "Sharpens the hidden image"),
+        icon = MiuixIcons.Symbol.Resolution
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(t("封面长边目标", "封面長邊目標", "Target long edge"), style = TextStyle(color = SuSub, fontSize = 11.5.sp))
+            Spacer(Modifier.height(8.dp))
+            FeatureChoiceGrid(
+                options = shortEnhance,
+                selected = enhanceIndex,
+                onSelect = onEnhanceChange,
+                columns = 3
+            )
+            if (enhanceIndex == shortEnhance.lastIndex) {
+                Spacer(Modifier.height(10.dp))
+                FeatureTextField(
+                    value = enhanceCustomInput,
+                    onValueChange = onCustomInput,
+                    placeholder = t("输入 64~8192 的长边像素", "輸入 64~8192 的長邊像素", "Long edge 64–8192"),
+                    singleLine = true
+                )
+                Spacer(Modifier.height(8.dp))
+                val v = enhanceCustomInput.toIntOrNull()
+                FeatureSecondaryButton(
+                    text = t("应用自定义尺寸", "套用自訂尺寸", "Apply custom size"),
+                    icon = MiuixIcons.Symbol.Ok,
+                    enabled = v != null && v in 64..8192,
+                    onClick = { v?.let(onApplyCustom) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (enhanceIndex == 0) t("保持原图尺寸，不重采样", "保持原圖尺寸，不重採樣", "Keep original size; no resampling")
+                    else t("长边重采样到 ", "長邊重採樣到 ", "Resample long edge to ") + shortEnhance[enhanceIndex] + " px" + t("（超大图会自动限幅防 OOM）", "（超大圖會自動限幅防 OOM）", " (clamped to avoid OOM)"),
+                    style = TextStyle(color = SuSub, fontSize = 11.5.sp, lineHeight = 16.sp)
+                )
+            }
+        }
+    }
+
+    FeatureSection(
+        title = t("画质与容量", "畫質與容量", "Quality & capacity"),
+        subtitle = tierName,
+        icon = MiuixIcons.Symbol.Tune
+    ) {
+        FeatureSlider(
+            label = t("工作点（左抗压缩 · 右大容量）", "工作點（左抗壓縮 · 右大容量）", "Working point (left robust · right spacious)"),
+            value = tier,
+            min = 0,
+            max = 100,
+            onChange = onTierChange,
+            hint = t("当前：", "當前：", "Now: ") + tierName
+        )
+        FeatureDivider()
+        Column(Modifier.padding(14.dp)) {
+            FeatureSecondaryButton(
+                text = if (showCustom) t("收起自定义参数", "收起自訂參數", "Hide custom params") else t("展开自定义参数", "展開自訂參數", "Custom params"),
+                icon = MiuixIcons.Symbol.Tune,
+                onClick = onToggleCustom,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (showCustom) {
+                Spacer(Modifier.height(4.dp))
+                FeatureSlider(t("每块系数对 ppb", "每塊係數對 ppb", "Coeff pairs ppb"), ppb, 1, 12, onChange = onPpbChange)
+                FeatureDivider()
+                FeatureSlider(t("重复 repeat", "重複 repeat", "Repeat"), repeat, 1, 5, onChange = onRepeatChange)
+                FeatureDivider()
+                FeatureSlider(t("校验 nsym", "校驗 nsym", "Checksum nsym"), nsym, 8, 64, onChange = onNsymChange)
+            }
+        }
+    }
+
+    if (embedWorking) {
+        FeatureProgressBar(embedProgress)
+        Text(
+            "${(embedProgress * 100).toInt()}%",
+            style = TextStyle(color = SuSub, fontSize = 11.5.sp),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+    val embedError = embedStatus.contains("失败") || embedStatus.contains("失敗") || embedStatus.contains("太大") || embedStatus.contains("太小")
+    FeatureStatus(embedStatus, error = embedError, loading = embedWorking)
+    FeaturePrimaryButton(
+        text = t("开始嵌入", "開始嵌入", "Embed secret"),
+        icon = MiuixIcons.Symbol.MagicClone,
+        enabled = coverBmp != null && secretBmp != null && !embedWorking,
+        loading = embedWorking,
+        onClick = onEmbed
+    )
+
+    if (stegoResultBmp != null) {
+        FeatureResultCard(
+            title = t("隐写结果", "隱寫結果", "Stego result"),
+            bmp = stegoResultBmp,
+            subtitle = t("含空间标尺 · 建议保存原图", "含空間標尺 · 建議保存原圖", "Includes spatial ruler · keep original"),
+            badge = t("已嵌入", "已嵌入", "Embedded")
+        ) {
+            FeatureResultActions(
+                primaryText = t("保存到相册", "保存到相冊", "Save to gallery"),
+                primaryIcon = MiuixIcons.Symbol.Save,
+                onPrimary = onSaveStego,
+                secondary = listOf(Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset, onResetEmbed))
+            )
+        }
+    } else if (coverBmp != null || secretBmp != null) {
+        FeatureSecondaryButton(
+            text = t("重置全部图片", "重置全部圖片", "Reset images"),
+            icon = MiuixIcons.Symbol.Reset,
+            danger = true,
+            onClick = onResetEmbed,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    val scaleOptions = listOf("100%", "90%", "80%", "70%", "60%", "50%")
+    val qualityOptions = listOf("100", "90", "80", "70", "60", "50", "30")
+    FeatureSection(
+        title = t("通道模拟 · 验证鲁棒性", "通道模擬 · 驗證魯棒性", "Channel sim · robustness"),
+        subtitle = t("缩放 → JPEG 重压缩 → 提取", "縮放 → JPEG 重壓縮 → 提取", "Scale → JPEG → extract"),
+        icon = MiuixIcons.Symbol.Security1
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(t("缩放比例", "縮放比例", "Scale"), style = TextStyle(color = SuSub, fontSize = 11.5.sp))
+            Spacer(Modifier.height(7.dp))
+            FeatureChoiceGrid(
+                options = scaleOptions,
+                selected = scaleIndex,
+                onSelect = onScaleChange,
+                columns = 3
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(t("JPEG 重压缩质量（100 = 无损）", "JPEG 重壓縮品質（100 = 無損）", "JPEG quality (100 = lossless)"), style = TextStyle(color = SuSub, fontSize = 11.5.sp))
+            Spacer(Modifier.height(7.dp))
+            FeatureChoiceGrid(
+                options = qualityOptions,
+                selected = qualityIndex,
+                onSelect = onQualityChange,
+                columns = 3
+            )
+            Spacer(Modifier.height(13.dp))
+            FeaturePrimaryButton(
+                text = t("模拟通道并提取", "模擬通道並提取", "Simulate & extract"),
+                icon = MiuixIcons.Symbol.Security1,
+                enabled = !simWorking && stegoResultBmp != null,
+                loading = simWorking,
+                onClick = onSimulate
+            )
+            Spacer(Modifier.height(7.dp))
+            val simError = simStatus.contains("失败") || simStatus.contains("失敗")
+            FeatureStatus(simStatus, error = simError, loading = simWorking)
+        }
+    }
+
+    if (simAttackedBmp != null) {
+        FeatureResultCard(
+            title = t("传输后的图像", "傳輸後的圖像", "After channel"),
+            bmp = simAttackedBmp,
+            subtitle = t("模拟缩放与 JPEG 重压缩后的画面", "模擬縮放與 JPEG 重壓縮後的畫面", "After simulated scaling & JPEG"),
+            badge = t("通道处理", "通道處理", "Processed")
+        ) { }
+    }
     if (simRecoveredBmp != null) {
-        Spacer(Modifier.height(12.dp))
-        GhostButton(t("保存恢复图到相册", "保存恢復圖到相冊", "Save recovered"), RacBlue, onSaveSim)
+        FeatureResultCard(
+            title = t("提取结果 · 恢复的秘密图", "提取結果 · 恢復的祕密圖", "Recovered secret"),
+            bmp = simRecoveredBmp,
+            subtitle = t("纠错成功，秘密图完好恢复", "糾錯成功，祕密圖完好恢復", "ECC succeeded; secret recovered"),
+            badge = t("已恢复", "已恢復", "Recovered")
+        ) {
+            FeatureResultActions(
+                primaryText = t("保存恢复图到相册", "保存恢復圖到相冊", "Save recovered"),
+                primaryIcon = MiuixIcons.Symbol.Save,
+                onPrimary = onSaveSim,
+                secondary = emptyList()
+            )
+        }
     }
 }
 
-/* ================= 提取面板 ================= */
+/* ================= 新版 miuix 提取面板 ================= */
 
 @Composable
 private fun RacExtractPanel(
@@ -1122,53 +896,76 @@ private fun RacExtractPanel(
     onExtract: () -> Unit,
     onSaveExtracted: () -> Unit, onResetExtract: () -> Unit
 ) {
-    Spacer(Modifier.height(10.dp))
-    ImagePickCard(t("隐写图 · 要解密的图片", "隱寫圖 · 要解密的圖片", "Stego · to decrypt"), t("点击选择需要解密的图片", "點擊選擇需要解密的圖片", "Tap to pick the image to decrypt"), Color(0xFF00B96B), stegoBmp, onPickStego)
+    FeatureStage(
+        label = t("隐写图", "隱寫圖", "Stego image"),
+        bmp = stegoBmp,
+        placeholderTitle = t("选择要解密的 RAC 隐写图", "選擇要解密的 RAC 隱寫圖", "Choose a RAC stego image"),
+        placeholderHint = t("支持原图，或经过缩放 / JPEG 重压缩后的图片", "支援原圖，或經過縮放 / JPEG 重壓縮後的圖片", "Original or scaled / JPEG-recompressed"),
+        onPick = onPickStego,
+        accent = Color(0xFF6366F1),
+        required = true,
+        onClear = onResetExtract
+    )
 
-    Spacer(Modifier.height(12.dp))
-    InfoCard {
-        TileRow(t("原图尺寸（可选）", "原圖尺寸（可選）", "Original size (optional)"), t("仅当空间标尺读取失败时用于手动恢复原始尺寸", "僅當空間標尺讀取失敗時用於手動恢復原始尺寸", "Only needed when the size ruler fails; restores manually"))
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NumberField(manualW, onManualW, t("宽", "寬", "W"), Modifier.weight(1f))
-            BasicText("×", style = TextStyle(color = RacSub, fontSize = 14.sp))
-            NumberField(manualH, onManualH, t("高", "高", "H"), Modifier.weight(1f))
+    FeatureSection(
+        title = t("原图尺寸（可选）", "原圖尺寸（可選）", "Original size (optional)"),
+        subtitle = t("标尺失败时手动恢复", "標尺失敗時手動恢復", "Only if ruler detection fails"),
+        icon = MiuixIcons.Symbol.Resolution
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(
+                t("留空自动检测封面尺寸；若图片被裁切/拉伸，可填写原图宽高恢复。", "留空自動偵測封面尺寸；若圖片被裁切/拉伸，可填寫原圖寬高恢復。", "Leave blank for auto-detect; fill width & height if cropped/stretched."),
+                style = TextStyle(color = SuSub, fontSize = 11.5.sp, lineHeight = 16.sp)
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FeatureTextField(
+                    value = manualW,
+                    onValueChange = onManualW,
+                    placeholder = t("宽", "寬", "W"),
+                    modifier = Modifier.weight(1f)
+                )
+                Text("×", style = TextStyle(color = SuSub, fontSize = 14.sp))
+                FeatureTextField(
+                    value = manualH,
+                    onValueChange = onManualH,
+                    placeholder = t("高", "高", "H"),
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 
-    Spacer(Modifier.height(16.dp))
-    MainButton(t("提取秘密图", "提取祕密圖", "Extract secret"), enabled = stegoBmp != null && !extractWorking, onClick = onExtract)
-    Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.weight(1f)) { GhostButton(t("保存到相册", "保存到相冊", "Save"), RacBlue, onSaveExtracted) }
-        Box(Modifier.weight(1f)) { GhostButton(t("重置", "重置", "Reset"), RacSub, onResetExtract) }
-    }
-    if (extractWorking) {
-        Spacer(Modifier.height(14.dp))
-        LinearProgressIndicator(
-            progress = { 0.5f },
-            modifier = Modifier.fillMaxWidth(),
-            color = RacBlue,
-            trackColor = Color(0xFFE2E2E7),
-            drawStopIndicator = {}
-        )
-        Spacer(Modifier.height(6.dp))
-        BasicText(t("正在提取…", "正在提取…", "Extracting…"), style = TextStyle(color = RacSub, fontSize = 11.sp),
-            modifier = Modifier.fillMaxWidth())
-    }
-    if (extractStatus.isNotEmpty()) {
-        Spacer(Modifier.height(8.dp))
-        val extractErrPrefixes = listOf(
-            t("提取失败", "提取失敗", "Extract failed"),
-            t("未找到", "未找到", "No hidden"),
-            t("读取", "讀取", "Failed to read"),
-            t("保存失败", "保存失敗", "Save failed")
-        )
-        BasicText(extractStatus, style = TextStyle(
-            color = if (extractErrPrefixes.any { extractStatus.startsWith(it) }) RacRed else RacBlueFg,
-            fontSize = 12.sp), modifier = Modifier.fillMaxWidth())
-    }
+    FeatureStatus(extractStatus, loading = extractWorking)
+    FeaturePrimaryButton(
+        text = t("提取秘密图", "提取祕密圖", "Extract secret"),
+        icon = MiuixIcons.Symbol.Extract,
+        enabled = stegoBmp != null && !extractWorking,
+        loading = extractWorking,
+        onClick = onExtract
+    )
 
-    Spacer(Modifier.height(12.dp))
-    ResultImageCard(t("提取结果", "提取結果", "Extracted"), extractResultBmp, t("提取成功后在这里显示", "提取成功後在這裡顯示", "The extracted image shows here"))
+    if (extractResultBmp != null) {
+        FeatureResultCard(
+            title = t("提取结果", "提取結果", "Extracted secret"),
+            bmp = extractResultBmp,
+            subtitle = t("秘密图已恢复，可保存到相册", "祕密圖已恢復，可保存到相冊", "Secret recovered; save to gallery"),
+            badge = t("成功", "成功", "Recovered")
+        ) {
+            FeatureResultActions(
+                primaryText = t("保存到相册", "保存到相冊", "Save to gallery"),
+                primaryIcon = MiuixIcons.Symbol.Save,
+                onPrimary = onSaveExtracted,
+                secondary = listOf(Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset, onResetExtract))
+            )
+        }
+    } else if (stegoBmp != null) {
+        FeatureSecondaryButton(
+            text = t("重置", "重置", "Reset"),
+            icon = MiuixIcons.Symbol.Reset,
+            danger = true,
+            onClick = onResetExtract,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }

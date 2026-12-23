@@ -1,20 +1,32 @@
-﻿plugins {
+plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization")
-    id("org.jetbrains.kotlin.plugin.parcelize")
 }
 
 android {
     namespace = "com.setgo.tank"
-    compileSdk = 37
+    // Miuix 0.9.5 起要求 compileSdk 37.2（平台 37 的 minor revision 2），
+    // AGP 9 用 spec 写法指定 minor：release(37) { minorApiLevel = 2 }
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.setgo.tank"
         minSdk = 33
         targetSdk = 37
-        versionCode = 83
-        versionName = "v1.0.7"
+        // 105 / v1.0.29：升级 Miuix 0.9.5-rc05（blur / glass / icons-symbol），
+        // 顶栏改为渐进模糊玻璃带、悬浮底栏改为真玻璃采样、主题色切换 480ms 平滑「化过去」。
+        // 111 / v1.0.35：嵌入/提取分段切换条改为高对比实心主题药丸，选中态一眼可辨。
+        // 117 / v1.0.41：软键盘避让（imePadding + adjustResize）、历史缩略图异步解码与过期清理、LSB 提取文字一键复制。
+        // 120 / v1.0.44：新增默认纯白主题并设为新默认；选图卡加号改为 miuix 图标；
+        // 关于页参考 HyperCeiler 重做（Hero / 本机设备 / 项目链接 / 开源致谢）；设置与历史箭头统一 miuix 图标。
+        // 121 / v1.0.45：miuix 升级 0.9.5-rc06；修复纯白主题下幽灵按钮 / 禁用主按钮 / 选图卡面对比度不足。
+        versionCode = 128
+        versionName = "v1.0.52"
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildFeatures {
@@ -33,11 +45,32 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // 体积优化：开启 R8 代码压缩 + 资源收缩（v1.0.27 起）
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = signingConfigs.getByName("tuyin")
         }
         debug {
             signingConfig = signingConfigs.getByName("tuyin")
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+                "META-INF/*.kotlin_module",
+                "META-INF/DEPENDENCIES",
+                "META-INF/INDEX.LIST",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json"
+            )
         }
     }
 
@@ -54,18 +87,18 @@ kotlin {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-nav:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.4")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-core")
-    implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-}
 
+    // Compose Multiplatform（Android 目标）：Miuix 0.9.5 的 pom 要求 foundation 1.13.0 + kotlin-stdlib 2.5.0
+    implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
+    implementation("org.jetbrains.compose.ui:ui:1.13.0")
+    implementation("org.jetbrains.compose.animation:animation:1.13.0")
+
+    // Miuix 0.9.5-rc06（本地最新）：ui + 真玻璃采样（blur）+ 符号图标（icons-symbol）
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc06")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("com.google.zxing:core:3.5.3")
+}

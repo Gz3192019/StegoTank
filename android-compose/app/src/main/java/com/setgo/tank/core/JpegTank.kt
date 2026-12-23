@@ -2,14 +2,7 @@ package com.setgo.tank.core
 
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
-import java.security.MessageDigest
-import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.spec.IvParameterSpec
-import javax.crypto.spec.SecretKeySpec
 import kotlin.math.cos
-import kotlin.math.floor
-import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -18,7 +11,8 @@ import kotlin.math.roundToInt
  * JPEG（JSteg）隐写引擎：自写基线 JPEG 编解码（SOF0 / 4:2:0 / 标准量化与 Huffman 表），
  * 在量化后 DCT 系数上做 JSteg 式 LSB 嵌入（跳过 DC 与 0、±1 系数）。
  *
- * 数据头格式与 LSB 完全一致（"ST" | type | flags | len | IV | payload），密码 AES/CBC 可选。
+ * 数据头格式与 LSB 一致（"ST" | type | flags | len | extra | payload）；v1.0.31 起加密默认
+ * PBKDF2 + AES-256-GCM（flags bit1），旧 SHA-256+AES-CBC 图（flags=1，IV 16B）仍可解。
  * 算法致敬 jsteg / libjpeg（标准 JPEG 工具链），实现为纯 Kotlin。
  */
 object JpegTank {
@@ -31,6 +25,11 @@ object JpegTank {
 
     data class Result(val type: Int, val data: ByteArray)
 
+    private val EMPTY = ByteArray(0)
+
+    /** 新写入后的总字节数（公共头 + 加密 extra + 密文/标签 + 数据），用于容量条预估。 */
+    fun encodedSizeOf(dataSize: Int, encrypted: Boolean): Int = SuiteCrypto.totalSize(dataSize, encrypted)
+
     /* ---------------- 容量 ---------------- */
 
     /** 可用容量（字节）：按 80 质量 DCT+量化后，可嵌入的 AC 系数位（跳过 DC/0/±1） */
@@ -38,19 +37,23 @@ object JpegTank {
         val (w, h) = fitDims(bmp.width, bmp.height)
         val ycc = rgbToYcc(bmp, w, h)
         val cw = (w + 1) / 2; val ch = (h + 1) / 2
-        var bits = 0
+        val s = scratch()
+        var bits = 0L
         for (by in 0 until h step 16) {
             for (bx in 0 until w step 16) {
                 repeat(2) { iy ->
                     repeat(2) { ix ->
-                        bits += usableBits(dctQuant(ycc.y, w, h, bx + ix * 8, by + iy * 8, 0))
+                        dctQuantInto(ycc.y, w, h, bx + ix * 8, by + iy * 8, 0, s)
+                        bits += usableBits(s.out)
                     }
                 }
-                bits += usableBits(dctQuant(ycc.cb, cw, ch, bx / 2, by / 2, 1))
-                bits += usableBits(dctQuant(ycc.cr, cw, ch, bx / 2, by / 2, 1))
+                dctQuantInto(ycc.cb, cw, ch, bx / 2, by / 2, 1, s)
+                bits += usableBits(s.out)
+                dctQuantInto(ycc.cr, cw, ch, bx / 2, by / 2, 1, s)
+                bits += usableBits(s.out)
             }
         }
-        return bits / 8
+        return (bits / 8).toInt()
     }
 
     /** 单个 8x8 块中可嵌入的位数（zigzag 序 AC，|q|>1） */
@@ -71,74 +74,74 @@ object JpegTank {
      */
     fun encode(carrier: Bitmap, type: Int, data: ByteArray, password: String?): ByteArray {
         val pwd = password?.takeIf { it.isNotBlank() }
-        val encrypted = pwd != null
-        val iv = if (encrypted) ByteArray(16).also { SecureRandom().nextBytes(it) } else null
-        val payload = if (encrypted) aesEncrypt(data, pwd!!, iv!!) else data
+        val sealed = if (pwd != null) SuiteCrypto.seal(data, pwd) else null
+        val flags = sealed?.flags ?: 0
+        val extra = sealed?.extra ?: EMPTY
+        val payload = sealed?.payload ?: data
 
-        val head = ByteArrayOutputStream()
+        val head = ByteArrayOutputStream(8 + extra.size)
         head.write('S'.code); head.write('T'.code)
         head.write(type)
-        head.write(if (encrypted) 1 else 0)
+        head.write(flags)
         writeIntBE(head, payload.size)
-        if (iv != null) head.write(iv)
-        val all = ByteArrayOutputStream().apply { write(head.toByteArray()); write(payload) }.toByteArray()
+        head.write(extra)
+        val headBytes = head.toByteArray()
+        val totalBytes = headBytes.size + payload.size
+        val all = ByteArray(totalBytes)
+        System.arraycopy(headBytes, 0, all, 0, headBytes.size)
+        System.arraycopy(payload, 0, all, headBytes.size, payload.size)
+        val totalBits = totalBytes * 8
 
         val (w, h) = fitDims(carrier.width, carrier.height)
         val ycc = rgbToYcc(carrier, w, h)
         val cw = (w + 1) / 2; val ch = (h + 1) / 2
+        val bw = (w + 15) / 16; val bh = (h + 15) / 16
+        val blockCount = bw * bh * 6
+        val coeffs = IntArray(blockCount * 64)
+        val s = scratch()
+        var blockIdx = 0
+        var bitIdx = 0
 
-        val blocks = mutableListOf<Pair<IntArray, Int>>() // (coeff, component 0/1/2)
-        val qBlk = mutableListOf<Int>()                    // 可嵌入系数所在块索引
-        val qPos = mutableListOf<Int>()                    // 该系数在块内的 zigzag 索引(1..63)
+        fun embedBlock(arr: IntArray, stride: Int, arrH: Int, bx: Int, by: Int, comp: Int) {
+            dctQuantInto(arr, stride, arrH, bx, by, comp, s)
+            val out = s.out
+            for (k in 1 until 64) {
+                val idx = ZIGZAG[k]
+                val v = out[idx]
+                if (v > 1 || v < -1) {
+                    if (bitIdx < totalBits) {
+                        val byteVal = all[bitIdx ushr 3].toInt()
+                        val bit = (byteVal shr (7 - (bitIdx and 7))) and 1
+                        if ((v and 1) != bit) {
+                            out[idx] = if (v > 0) v - 1 + (bit shl 1) else v + 1 - (bit shl 1)
+                        }
+                    }
+                    bitIdx++
+                }
+            }
+            System.arraycopy(out, 0, coeffs, blockIdx * 64, 64)
+            blockIdx++
+        }
 
         for (by in 0 until h step 16) {
             for (bx in 0 until w step 16) {
                 repeat(2) { iy ->
                     repeat(2) { ix ->
-                        val c = dctQuant(ycc.y, w, h, bx + ix * 8, by + iy * 8, 0)
-                        blocks.add(c to 0)
-                        for (k in 1 until 64) {
-                            val v = c[ZIGZAG[k]]
-                            if (v > 1 || v < -1) { qBlk.add(blocks.size - 1); qPos.add(k) }
-                        }
+                        embedBlock(ycc.y, w, h, bx + ix * 8, by + iy * 8, 0)
                     }
                 }
-                for (comp in 1..2) {
-                    val arr = if (comp == 1) ycc.cb else ycc.cr
-                    val c = dctQuant(arr, cw, ch, bx / 2, by / 2, comp)
-                    blocks.add(c to comp)
-                    for (k in 1 until 64) {
-                        val v = c[ZIGZAG[k]]
-                        if (v > 1 || v < -1) { qBlk.add(blocks.size - 1); qPos.add(k) }
-                    }
-                }
+                embedBlock(ycc.cb, cw, ch, bx / 2, by / 2, 1)
+                embedBlock(ycc.cr, cw, ch, bx / 2, by / 2, 1)
             }
         }
-
-        val capBits = qBlk.size
-        val needBits = all.size * 8
-        if (needBits > capBits) {
-            throw JpegException("content too large: need ${needBits / 8} B, capacity ${capBits / 8} B")
+        if (bitIdx < totalBits) {
+            throw JpegException("content too large: need $totalBytes B, capacity ${bitIdx / 8} B")
         }
-
-        // 按位嵌入（bit 流顺序 = 块顺序 + zigzag 顺序）
-        var bi = 0
-        for (byte in all) {
-            for (b in 7 downTo 0) {
-                val bit = (byte.toInt() shr b) and 1
-                val coeff = blocks[qBlk[bi]].first
-                val pos = qPos[bi]
-                val v = coeff[pos]
-                coeff[pos] = if ((v and 1) == bit) v else if (v > 0) v - 1 + (bit shl 1) else v + 1 - (bit shl 1)
-                bi++
-            }
-        }
-
-        return encodeJpeg(w, h, blocks)
+        return encodeJpeg(w, h, coeffs, blockCount)
     }
 
     /** 熵编码写标准基线 JPEG 文件（DQT 写 80 质量表，与量化一致） */
-    private fun encodeJpeg(w: Int, h: Int, blocks: List<Pair<IntArray, Int>>): ByteArray {
+    private fun encodeJpeg(w: Int, h: Int, coeffs: IntArray, blockCount: Int): ByteArray {
         val out = ByteArrayOutputStream()
         out.write(0xFF); out.write(0xD8)                     // SOI
         out.write(0xFF); out.write(0xE0); writeMarkerLen(out, 16)  // APP0 JFIF
@@ -169,21 +172,24 @@ object JpegTank {
 
         val bw = BitWriter(out)
         var prevY = 0; var prevCb = 0; var prevCr = 0
-        for ((coeff, comp) in blocks) {
+        for (blockIdx in 0 until blockCount) {
+            val off = blockIdx * 64
+            val comp = when (blockIdx % 6) { 0, 1, 2, 3 -> 0; 4 -> 1; else -> 2 }
             val prev = when (comp) { 0 -> prevY; 1 -> prevCb; else -> prevCr }
-            val diff = coeff[0] - prev
+            val dc = coeffs[off]
+            val diff = dc - prev
             val dcCat = sizeCategory(diff)
             when (comp) {
-                0 -> { bw.huff(DC0, dcCat); prevY = coeff[0] }
-                1 -> { bw.huff(DC1, dcCat); prevCb = coeff[0] }
-                else -> { bw.huff(DC1, dcCat); prevCr = coeff[0] }
+                0 -> { bw.huff(DC0, dcCat); prevY = dc }
+                1 -> { bw.huff(DC1, dcCat); prevCb = dc }
+                else -> { bw.huff(DC1, dcCat); prevCr = dc }
             }
             bw.bitsSigned(diff, dcCat)
             val acTable = if (comp == 0) AC0 else AC1
             var run = 0
             var i = 1
             while (i < 64) {
-                val v = coeff[ZIGZAG[i]]
+                val v = coeffs[off + ZIGZAG[i]]
                 if (v == 0) {
                     run++
                     if (run == 16) { bw.huff(acTable, 0xF0); run = 0 }
@@ -205,40 +211,79 @@ object JpegTank {
 
     /* ---------------- 提取 ---------------- */
 
+    /** 顺序读取可嵌入系数位的游标（避免构建整张位串，零字符串分配） */
+    private class CoeffCursor(private val coeffs: List<IntArray>) {
+        private var bi = 0
+        private var k = 1
+        private var total = -1L
+        var bitsRead = 0L
+
+        fun totalBits(): Long {
+            if (total < 0) {
+                var n = 0L
+                for (blk in coeffs) {
+                    for (i in 1 until 64) {
+                        val v = blk[ZIGZAG[i]]
+                        if (v > 1 || v < -1) n++
+                    }
+                }
+                total = n
+            }
+            return total
+        }
+
+        fun nextBit(): Int {
+            while (bi < coeffs.size) {
+                val blk = coeffs[bi]
+                while (k < 64) {
+                    val v = blk[ZIGZAG[k]]
+                    k++
+                    if (v > 1 || v < -1) {
+                        bitsRead++
+                        return v and 1
+                    }
+                }
+                bi++
+                k = 1
+            }
+            throw JpegException("corrupted header")
+        }
+
+        fun nextByte(): Int {
+            var v = 0
+            repeat(8) { v = (v shl 1) or nextBit() }
+            return v
+        }
+
+        fun nextBytes(n: Int): ByteArray = ByteArray(n) { nextByte().toByte() }
+    }
+
     /** 提取：从 JSteg JPEG 字节读载荷；password 一致时解密。 */
     fun decode(bytes: ByteArray, password: String?): Result {
         val parsed = parseJpeg(bytes)
-        val sb = StringBuilder()
-        for (blk in parsed.coeffs) {
-            for (k in 1 until 64) {
-                val v = blk[ZIGZAG[k]]
-                if (v > 1 || v < -1) sb.append(if ((v and 1) == 1) '1' else '0')
-            }
-        }
-        val bitStr = sb.toString()
-        if (bitStr.length < 8 * 12) throw JpegException("not a JSteg JPEG or data corrupted")
+        val cur = CoeffCursor(parsed.coeffs)
+        if (cur.totalBits() < 8L * 12) throw JpegException("not a JSteg JPEG or data corrupted")
 
-        var bitIdx = 0
-        fun nextByte(): Int {
-            if (bitIdx + 8 > bitStr.length) throw JpegException("corrupted header")
-            var v = 0
-            repeat(8) { v = (v shl 1) or (bitStr[bitIdx++].toString().toInt()) }
-            return v
-        }
-        fun nextBytes(n: Int): ByteArray = ByteArray(n) { nextByte().toByte() }
-
-        val magic = nextByte(); val magic2 = nextByte()
+        val magic = cur.nextByte(); val magic2 = cur.nextByte()
         if (magic != 'S'.code || magic2 != 'T'.code) throw JpegException("not a JSteg JPEG")
-        val type = nextByte()
-        val flags = nextByte()
-        val len = (nextByte() shl 24) or (nextByte() shl 16) or (nextByte() shl 8) or nextByte()
-        val encrypted = (flags and 1) == 1
-        val iv = if (encrypted) nextBytes(16) else null
-        if (len < 0 || bitIdx + len * 8 > bitStr.length) throw JpegException("corrupted payload length")
-        val payload = nextBytes(len)
+        val type = cur.nextByte()
+        val flags = cur.nextByte()
+        val len = (cur.nextByte() shl 24) or (cur.nextByte() shl 16) or (cur.nextByte() shl 8) or cur.nextByte()
+        if (len < 0) throw JpegException("corrupted payload length")
+        val encrypted = (flags and SuiteCrypto.FLAG_ENCRYPTED) != 0
+        val extraLen = SuiteCrypto.extraSize(flags)
+        val extra = if (extraLen > 0) cur.nextBytes(extraLen) else EMPTY
+        if (cur.bitsRead + len.toLong() * 8 > cur.totalBits()) throw JpegException("corrupted payload length")
+        val payload = cur.nextBytes(len)
         val data = if (encrypted) {
             val pwd = password?.takeIf { it.isNotBlank() } ?: throw JpegException("password required")
-            aesDecrypt(payload, pwd, iv!!)
+            try {
+                SuiteCrypto.open(payload, pwd, flags, extra)
+            } catch (e: SuiteCrypto.WrongPassword) {
+                throw JpegException("wrong password")
+            } catch (e: SuiteCrypto.CryptoFailure) {
+                throw JpegException(e.message ?: "corrupted header")
+            }
         } else payload
         return Result(type, data)
     }
@@ -251,80 +296,121 @@ object JpegTank {
     internal fun parseCoeffs(bytes: ByteArray, maxMcu: Int = 0): List<IntArray> =
         parseJpeg(bytes, maxMcu.takeIf { it > 0 }).coeffs
 
-    /** 解析 JPEG：SOF0/DQT/DHT/SOS → 熵解码量化系数（maxMcu>0 截断） */
+    /** 解析 JPEG：SOF0/DQT/DHT/DRI/SOS → 熵解码量化系数（maxMcu>0 截断） */
     private fun parseJpeg(bytes: ByteArray, maxMcu: Int? = null): Parsed {
         var pos = 2
         var sof: Sof? = null
+        var restartInterval = 0
         val huffTables = arrayOfNulls<HuffTable>(4)
         while (pos + 4 <= bytes.size) {
-            if (bytes[pos].toInt() and 0xFF != 0xFF) { pos++; continue }
+            if ((bytes[pos].toInt() and 0xFF) != 0xFF) { pos++; continue }
+            while (pos + 1 < bytes.size && (bytes[pos + 1].toInt() and 0xFF) == 0xFF) pos++
+            if (pos + 4 > bytes.size) break
             val marker = bytes[pos + 1].toInt() and 0xFF
             if (marker == 0xD8 || marker == 0x01 || (marker in 0xD0..0xD7)) { pos += 2; continue }
+            if (marker == 0xD9) break
             val len = ((bytes[pos + 2].toInt() and 0xFF) shl 8) or (bytes[pos + 3].toInt() and 0xFF)
+            if (len < 2 || pos + 2 + len > bytes.size) break
             if (marker == 0xDA) {
-                sof = sof ?: throw JpegException("SOF0 missing")
-                return Parsed(huffmanDecodeScan(bytes, pos + 2 + len, sof, huffTables, maxMcu))
+                val s = sof ?: throw JpegException("SOF0 missing")
+                val ns = bytes[pos + 4].toInt() and 0xFF
+                val selectors = HashMap<Int, IntArray>(ns * 2)
+                for (i in 0 until ns) {
+                    val idx = pos + 5 + i * 2
+                    if (idx + 1 >= pos + 2 + len) break
+                    val id = bytes[idx].toInt() and 0xFF
+                    val t = bytes[idx + 1].toInt() and 0xFF
+                    selectors[id] = intArrayOf((t shr 4) and 0x0F, t and 0x0F)
+                }
+                return Parsed(huffmanDecodeScan(bytes, pos + 2 + len, s, huffTables, selectors, restartInterval, maxMcu))
             }
             when (marker) {
                 0xC4 -> { // DHT
                     var p = pos + 4
                     val end = pos + 2 + len
-                    while (p < end) {
+                    while (p + 17 <= end) {
                         val info = bytes[p].toInt() and 0xFF
                         val tc = info shr 4; val th = info and 0x0F
                         val bits = IntArray(16)
                         var n = 0
                         for (i in 0 until 16) { bits[i] = bytes[p + 1 + i].toInt() and 0xFF; n += bits[i] }
+                        if (p + 17 + n > end) break
                         val vals = IntArray(n)
                         for (i in 0 until n) vals[i] = bytes[p + 17 + i].toInt() and 0xFF
                         huffTables[(tc shl 1) or th] = buildHuff(bits, vals)
                         p += 17 + n
                     }
                 }
-                0xC0, 0xC1, 0xC2 -> {
-                    if (marker == 0xC0) {
-                        val h = ((bytes[pos + 5].toInt() and 0xFF) shl 8) or (bytes[pos + 6].toInt() and 0xFF)
-                        val w = ((bytes[pos + 7].toInt() and 0xFF) shl 8) or (bytes[pos + 8].toInt() and 0xFF)
-                        val nComp = bytes[pos + 9].toInt() and 0xFF
-                        val comps = mutableListOf<IntArray>()
-                        for (i in 0 until nComp) {
-                            val id = bytes[pos + 10 + i * 3].toInt() and 0xFF
-                            val samp = bytes[pos + 11 + i * 3].toInt() and 0xFF
-                            val tq = bytes[pos + 12 + i * 3].toInt() and 0xFF
-                            comps.add(intArrayOf(id, (samp shr 4) and 0xF, samp and 0xF, tq))
-                        }
-                        sof = Sof(w, h, comps)
-                    } else throw JpegException("only baseline JPEG supported")
+                0xDD -> { // DRI：重启间隔
+                    if (len >= 4) restartInterval = ((bytes[pos + 4].toInt() and 0xFF) shl 8) or (bytes[pos + 5].toInt() and 0xFF)
                 }
+                0xC0 -> { // SOF0 baseline
+                    val h = ((bytes[pos + 5].toInt() and 0xFF) shl 8) or (bytes[pos + 6].toInt() and 0xFF)
+                    val w = ((bytes[pos + 7].toInt() and 0xFF) shl 8) or (bytes[pos + 8].toInt() and 0xFF)
+                    val nComp = bytes[pos + 9].toInt() and 0xFF
+                    val comps = mutableListOf<IntArray>()
+                    for (i in 0 until nComp) {
+                        val id = bytes[pos + 10 + i * 3].toInt() and 0xFF
+                        val samp = bytes[pos + 11 + i * 3].toInt() and 0xFF
+                        val tq = bytes[pos + 12 + i * 3].toInt() and 0xFF
+                        comps.add(intArrayOf(id, (samp shr 4) and 0xF, samp and 0xF, tq))
+                    }
+                    sof = Sof(w, h, comps)
+                }
+                0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF ->
+                    throw JpegException("only baseline JPEG supported")
             }
             pos += 2 + len
         }
         throw JpegException("scan data not found")
     }
 
-    /** 熵解码扫描数据 → 各块量化系数（Y 2x2 + Cb + Cr 的 MCU 顺序，与嵌入一致；maxMcu 截断） */
+    /**
+     * 熵解码扫描数据 → 各块量化系数（按 SOF 采样因子与 SOS 表选择器通用解码，支持 4:2:0 / 4:2:2 / 4:4:4
+     * 与 DRI 重启间隔；maxMcu 截断）。嵌入产物固定为 4:2:0，块序为 Y 2x2 + Cb + Cr。
+     */
     private fun huffmanDecodeScan(
-        bytes: ByteArray, start: Int, sof: Sof, huff: Array<HuffTable?>, maxMcu: Int?
+        bytes: ByteArray, start: Int, sof: Sof, huff: Array<HuffTable?>,
+        selectors: Map<Int, IntArray>, restartInterval: Int, maxMcu: Int?
     ): List<IntArray> {
-        val mcuW = (sof.w + 15) / 16
-        val mcuH = (sof.h + 15) / 16
+        val comps = sof.comps
+        if (comps.isEmpty()) throw JpegException("no components")
+        var maxH = 1; var maxV = 1
+        for (c in comps) {
+            if (c[1] in 1..4) maxH = max(maxH, c[1])
+            if (c[2] in 1..4) maxV = max(maxV, c[2])
+        }
+        val mcuW = (sof.w + 8 * maxH - 1) / (8 * maxH)
+        val mcuH = (sof.h + 8 * maxV - 1) / (8 * maxV)
         val total = maxMcu?.let { min(it, mcuW * mcuH) } ?: (mcuW * mcuH)
-        val out = mutableListOf<IntArray>()
+        var blocksPerMcu = 0
+        for (c in comps) blocksPerMcu += max(1, c[1]) * max(1, c[2])
+        val out = ArrayList<IntArray>(min(total.toLong() * blocksPerMcu, 4_000_000L).toInt())
+
+        val dcTables = arrayOfNulls<HuffTable>(comps.size)
+        val acTables = arrayOfNulls<HuffTable>(comps.size)
+        for (i in comps.indices) {
+            val sel = selectors[comps[i][0]] ?: intArrayOf(0, 0)
+            dcTables[i] = huff[(0 shl 1) or sel[0]] ?: throw JpegException("missing DC huffman table")
+            acTables[i] = huff[(1 shl 1) or sel[1]] ?: throw JpegException("missing AC huffman table")
+        }
 
         val br = BitReader(bytes, start)
-        var prevY = 0; var prevCb = 0; var prevCr = 0
-        repeat(total) {
-            repeat(4) {
-                val dc = decodeBlockDC(br, huff[0]!!, prevY)
-                prevY = dc
-                out.add(decodeBlockAC(br, huff[2]!!, dc))
+        val prev = IntArray(comps.size)
+        for (m in 0 until total) {
+            for (ci in comps.indices) {
+                val h = max(1, comps[ci][1]); val v = max(1, comps[ci][2])
+                repeat(h * v) {
+                    val dc = decodeBlockDC(br, dcTables[ci]!!, prev[ci])
+                    prev[ci] = dc
+                    out.add(decodeBlockAC(br, acTables[ci]!!, dc))
+                }
             }
-            val cb = decodeBlockDC(br, huff[1]!!, prevCb)
-            prevCb = cb
-            out.add(decodeBlockAC(br, huff[3]!!, cb))
-            val cr = decodeBlockDC(br, huff[1]!!, prevCr)
-            prevCr = cr
-            out.add(decodeBlockAC(br, huff[3]!!, cr))
+            if (restartInterval > 0 && (m + 1) % restartInterval == 0 && m + 1 < total) {
+                br.alignToByte()
+                br.consumeRestart()
+                java.util.Arrays.fill(prev, 0)
+            }
         }
         return out
     }
@@ -400,27 +486,36 @@ object JpegTank {
         FloatArray(8) { x -> (0.5f * cu) * cos(((2 * x + 1) * u * Math.PI) / 16.0).toFloat() }
     }
 
-    /** 8x8 fDCT + 量化（JPEG 标准，quality 80 缩放表）。arr 为组件平面，stride 为其宽度。 */
-    private fun dctQuant(arr: IntArray, stride: Int, arrH: Int, bx: Int, by: Int, comp: Int): IntArray {
+    /** 每个线程复用的 DCT 临时缓冲（消除每块 2×64 float + 64 int 的分配风暴） */
+    private class DctScratch {
         val f = FloatArray(64)
+        val tmp = FloatArray(64)
+        val out = IntArray(64)
+    }
+
+    private val DCT_SCRATCH = ThreadLocal.withInitial { DctScratch() }
+    private fun scratch(): DctScratch = DCT_SCRATCH.get()
+
+    /** 8x8 fDCT + 量化（JPEG 标准，quality 80 缩放表）；结果写入 s.out，零分配。 */
+    private fun dctQuantInto(arr: IntArray, stride: Int, arrH: Int, bx: Int, by: Int, comp: Int, s: DctScratch) {
+        val f = s.f; val tmp = s.tmp; val out = s.out
         for (y in 0 until 8) {
+            val yy = by + y
             for (x in 0 until 8) {
-                val yy = by + y; val xx = bx + x
+                val xx = bx + x
                 val v = if (yy < arrH && xx < stride) arr[yy * stride + xx] else 128
                 f[y * 8 + x] = (v - 128).toFloat()
             }
         }
         // 两次一维 DCT（行-列分离）：tmp[v*8+x] = Σ_y f[y*8+x] * D[v][y]，再 Σ_x tmp * D[u][x]
-        val tmp = FloatArray(64)
         for (x in 0 until 8) {
             for (v in 0 until 8) {
                 val drow = DCT1D[v]
-                var s = 0f
-                for (y in 0 until 8) s += f[y * 8 + x] * drow[y]
-                tmp[v * 8 + x] = s
+                var sum = 0f
+                for (y in 0 until 8) sum += f[y * 8 + x] * drow[y]
+                tmp[v * 8 + x] = sum
             }
         }
-        val out = IntArray(64)
         val qtab = if (comp == 0) QUANT_LUMA_80 else QUANT_CHROMA_80
         for (u in 0 until 8) {
             val drow = DCT1D[u]
@@ -430,31 +525,40 @@ object JpegTank {
                 out[v * 8 + u] = (sum / qtab[v * 8 + u]).roundToInt()
             }
         }
-        return out
     }
 
     /* ---------------- Huffman / 位流 ---------------- */
 
+    /** Huffman 表：编码 codes/lens + 解码用 canonical minCode/maxCode/valPtr（O(1) 数组索引，替代 HashMap） */
     private class HuffTable(
         val codes: IntArray,
         val lens: IntArray,
-        val lookup: Array<HashMap<Int, Int>?> = arrayOfNulls(17)
+        val minCode: IntArray,
+        val maxCode: IntArray,
+        val valPtr: IntArray,
+        val values: IntArray
     )
 
     private fun buildHuff(bits: IntArray, vals: IntArray): HuffTable {
         val codes = IntArray(256); val lens = IntArray(256)
-        val lookup = arrayOfNulls<HashMap<Int, Int>>(17)
+        val minCode = IntArray(17); val maxCode = IntArray(17) { -1 }; val valPtr = IntArray(17)
+        val values = IntArray(256)
         var code = 0; var k = 0
         for (len in 1..16) {
-            for (i in 0 until bits[len - 1]) {
-                codes[vals[k]] = code
-                lens[vals[k]] = len
-                (lookup[len] ?: HashMap<Int, Int>().also { lookup[len] = it })[code] = vals[k]
+            val cnt = bits[len - 1]
+            minCode[len] = code
+            valPtr[len] = k
+            for (i in 0 until cnt) {
+                val sym = vals[k] and 0xFF
+                codes[sym] = code
+                lens[sym] = len
+                values[k] = sym
                 k++; code++
             }
+            if (cnt > 0) maxCode[len] = code - 1
             code = code shl 1
         }
-        return HuffTable(codes, lens, lookup)
+        return HuffTable(codes, lens, minCode, maxCode, valPtr, values)
     }
 
     private class BitWriter(private val out: ByteArrayOutputStream) {
@@ -495,24 +599,43 @@ object JpegTank {
         fun huff(t: HuffTable): Int {
             var code = 0
             var len = 0
-            while (true) {
+            while (len < 16) {
                 code = (code shl 1) or nextBit()
                 len++
-                t.lookup[len]?.get(code)?.let { return it }
+                val mx = t.maxCode[len]
+                if (mx >= 0 && code <= mx) {
+                    val idx = t.valPtr[len] + code - t.minCode[len]
+                    if (idx < 0 || idx >= t.values.size) throw JpegException("bad huffman code")
+                    return t.values[idx]
+                }
             }
+            throw JpegException("bad huffman code")
         }
         fun bits(count: Int): Int {
             var v = 0
             repeat(count) { v = (v shl 1) or nextBit() }
             return v
         }
+        fun alignToByte() { n = 0; acc = 0 }
+        fun consumeRestart() {
+            while (pos < bytes.size && (bytes[pos].toInt() and 0xFF) == 0xFF) pos++
+            if (pos < bytes.size) {
+                val m = bytes[pos].toInt() and 0xFF
+                if (m in 0xD0..0xD7) pos++
+            }
+        }
         private fun nextBit(): Int {
             if (n == 0) {
+                if (pos >= bytes.size) throw JpegException("truncated JPEG data")
                 var b = bytes[pos].toInt() and 0xFF
                 pos++
-                if (b == 0xFF && pos < bytes.size) {
-                    // 0xFF 数据字节本身是 8 位有效数据；其后为填充 00（或 marker），跳过
-                    pos++
+                if (b == 0xFF) {
+                    // 跳过填充 0xFF；00 为字节填充（数据本身是 0xFF），D0-D7 重启标记兜底跳过
+                    while (pos < bytes.size && (bytes[pos].toInt() and 0xFF) == 0xFF) pos++
+                    if (pos >= bytes.size) throw JpegException("truncated JPEG data")
+                    val m = bytes[pos].toInt() and 0xFF
+                    if (m == 0x00 || m in 0xD0..0xD7) pos++
+                    else throw JpegException("unexpected marker in scan")
                 }
                 acc = b; n = 8
             }
@@ -525,8 +648,8 @@ object JpegTank {
 
     private fun sizeCategory(v: Int): Int {
         if (v == 0) return 0
-        val x = if (v < 0) -v.toDouble() else v.toDouble()
-        return floor(log2(x)).toInt() + 1
+        val a = if (v == Int.MIN_VALUE) Int.MAX_VALUE else if (v < 0) -v else v
+        return 32 - Integer.numberOfLeadingZeros(a)
     }
 
     /* ---------------- 文件辅助 ---------------- */
@@ -557,27 +680,6 @@ object JpegTank {
         out.write((v ushr 16) and 0xFF)
         out.write((v ushr 8) and 0xFF)
         out.write(v and 0xFF)
-    }
-
-    /* ---------------- 加密（与 LSB 相同：SHA-256 派生密钥 + AES/CBC） ---------------- */
-
-    private fun aesKey(pwd: String): ByteArray =
-        MessageDigest.getInstance("SHA-256").digest(pwd.toByteArray(Charsets.UTF_8)).copyOf(16)
-
-    private fun aesEncrypt(data: ByteArray, pwd: String, iv: ByteArray): ByteArray {
-        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey(pwd), "AES"), IvParameterSpec(iv))
-        return cipher.doFinal(data)
-    }
-
-    private fun aesDecrypt(data: ByteArray, pwd: String, iv: ByteArray): ByteArray {
-        return try {
-            val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(aesKey(pwd), "AES"), IvParameterSpec(iv))
-            cipher.doFinal(data)
-        } catch (e: Exception) {
-            throw JpegException("wrong password")
-        }
     }
 
     /* ---------------- 标准 JPEG 表 ---------------- */

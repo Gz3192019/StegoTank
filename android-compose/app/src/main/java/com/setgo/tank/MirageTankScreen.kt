@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +25,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.MagicClone
+import top.yukonga.miuix.kmp.icon.symbol.Photos
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Reset
+import top.yukonga.miuix.kmp.icon.symbol.Resolution
+import top.yukonga.miuix.kmp.icon.symbol.Save
+import top.yukonga.miuix.kmp.icon.symbol.Tune
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -53,10 +65,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.setgo.tank.ui.SuiteImmersivePage
+import com.setgo.tank.ui.LocalSuiteTopInset
 
 /** 幻影坦克二级页：表图（白底）+ 里图（黑底）合成一张带透明通道的 PNG。 */
 @Composable
-fun MirageTankScreen(onBack: () -> Unit, loadPath: String? = null) {
+fun MirageTankScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -184,122 +198,166 @@ fun MirageTankScreen(onBack: () -> Unit, loadPath: String? = null) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(SuBg)) {
-        SuiteFadingTopBar(
-            title = t("幻影坦克", "幻影坦克", "Phantom Tank"),
-            scrollOffset = scrollState.value.toFloat(),
-            onBack = onBack
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SuiteCard {
-                SuiteTileRow(t("原理", "原理", "How it works"),
-                    t("同一张 PNG：白底显示表图，黑底显示里图（利用透明通道）", "同一張 PNG：白底顯示表圖，黑底顯示裡圖（利用透明通道）", "One PNG: cover on white, inner on black (via alpha)")) { }
+SuiteImmersivePage(
+        title = t("幻影坦克", "幻影坦克", "Phantom Tank"),
+        onBack = onBack,
+        trailing = {
+            SuiteTopAction(
+                text = t("历史", "歷史", "History"),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+                onClick = onOpenHistory,
+            )
+        },
+    ) {
+        FeatureColumn(scrollState = scrollState) {
+            FeatureHero(
+                headline = t("一张图，同时藏两个画面", "一張圖，同時藏兩個畫面", "Two pictures in one PNG"),
+                body = t("白底显示表图，黑底显示里图；利用透明通道，同一张 PNG 在两种背景下呈现不同内容。", "白底顯示表圖，黑底顯示裡圖；利用透明通道，同一張 PNG 在兩種背景下呈現不同內容。", "White background reveals the cover, black reveals the inner image, via alpha."),
+                icon = MiuixIcons.Symbol.Layers,
+                tint = Color(0xFFF59E0B),
+                badges = listOf(t("白底 / 黑底", "白底 / 黑底", "White / Black"), t("单张 PNG", "單張 PNG", "One PNG"), t("实时预览", "即時預覽", "Live preview"))
+            )
+
+            FeatureDualPicker(
+                title = t("选择表图与里图", "選擇表圖與裡圖", "Pick cover & inner"),
+                subtitle = t("左右并排，可一键交换", "左右並排，可一鍵交換", "Side by side, swap anytime"),
+                leftLabel = t("表图 · 白底", "表圖 · 白底", "Cover · white"),
+                leftTitle = t("白底图", "白底圖", "White-bg image"),
+                leftHint = t("白色背景下显示", "白色背景下顯示", "Shown on white"),
+                leftBmp = frontBmp,
+                leftAccent = SuBlue,
+                onPickLeft = { pickFront.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                rightLabel = t("里图 · 黑底", "裡圖 · 黑底", "Inner · black"),
+                rightTitle = t("黑底图", "黑底圖", "Black-bg image"),
+                rightHint = t("黑色背景下显示", "黑色背景下顯示", "Shown on black"),
+                rightBmp = backBmp,
+                rightAccent = Color(0xFF1F2937),
+                onPickRight = { pickBack.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onSwap = {
+                    val tmp = frontBmp; frontBmp = backBmp; backBmp = tmp
+                    autoPreview()
+                }
+            )
+
+            FeatureSection(
+                title = t("融合参数", "融合參數", "Adjustments"),
+                subtitle = t("拖动即实时预览", "拖動即即時預覽", "Live preview while dragging"),
+                icon = MiuixIcons.Symbol.Tune
+            ) {
+                FeatureSlider(t("里图混合权重", "裡圖混合權重", "Inner mix"), backMix, 0, 100) { backMix = it; autoPreview() }
+                FeatureDivider()
+                FeatureSlider(t("表图亮度", "表圖亮度", "Cover brightness"), frontGain, 50, 200, t("以 100 为基准缩放色阶", "以 100 為基準縮放色階", "100 = original levels")) { frontGain = it; autoPreview() }
+                FeatureDivider()
+                FeatureSlider(t("表图去色", "表圖去色", "Cover desat"), frontDesat, 0, 100) { frontDesat = it; autoPreview() }
+                FeatureDivider()
+                FeatureSlider(t("里图亮度", "裡圖亮度", "Inner brightness"), backGain, 50, 200) { backGain = it; autoPreview() }
+                FeatureDivider()
+                FeatureSlider(t("里图去色", "裡圖去色", "Inner desat"), backDesat, 0, 100) { backDesat = it; autoPreview() }
+                FeatureDivider()
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FeatureSecondaryButton(
+                        text = t("重置参数", "重置參數", "Reset params"),
+                        icon = MiuixIcons.Symbol.Refresh,
+                        onClick = {
+                            backMix = 50; frontGain = 100; frontDesat = 0; backGain = 100; backDesat = 0
+                            autoPreview()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FeatureSecondaryButton(
+                        text = t("重置图片", "重置圖片", "Reset images"),
+                        icon = MiuixIcons.Symbol.Reset,
+                        danger = true,
+                        onClick = {
+                            frontBmp = null; backBmp = null; resultBmp = null; previewBmp = null; status = ""
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-            SuitePickCard(
-                title = t("表图 · 白底显示", "表圖 · 白底顯示", "Cover (white bg)"),
-                hint = t("点击选择白色背景下显示的图片", "點擊選擇白色背景下顯示的圖片", "Tap to pick the image shown on white"),
-                color = Color(0xFF3482FF),
-                bmp = frontBmp,
-                onClick = { pickFront.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-            )
-            SuitePickCard(
-                title = t("里图 · 黑底显示", "裡圖 · 黑底顯示", "Inner (black bg)"),
-                hint = t("点击选择黑色背景下显示的图片", "點擊選擇黑色背景下顯示的圖片", "Tap to pick the image shown on black"),
-                color = Color(0xFF9C5BFF),
-                bmp = backBmp,
-                onClick = { pickBack.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-            )
-            SuiteCard {
-                SuiteTileRow(t("参数调节", "參數調節", "Adjustments"),
-                    t("参考 Mirage_Colored：混合权重、亮度（色阶缩放）与去色程度，全部实时预览", "參考 Mirage_Colored：混合權重、亮度（色階縮放）與去色程度，全部即時預覽", "From Mirage_Colored: mix, brightness (levels) & desaturation, live preview")) { }
-                Spacer(Modifier.height(6.dp))
-                SuiteParamSlider(t("里图混合权重", "裡圖混合權重", "Inner mix"), backMix, 0, 100) { backMix = it; autoPreview() }
-                SuiteParamSlider(t("表图亮度", "表圖亮度", "Cover brightness"), frontGain, 50, 200) { frontGain = it; autoPreview() }
-                SuiteParamSlider(t("表图去色", "表圖去色", "Cover desat"), frontDesat, 0, 100) { frontDesat = it; autoPreview() }
-                SuiteParamSlider(t("里图亮度", "裡圖亮度", "Inner brightness"), backGain, 50, 200) { backGain = it; autoPreview() }
-                SuiteParamSlider(t("里图去色", "裡圖去色", "Inner desat"), backDesat, 0, 100) { backDesat = it; autoPreview() }
-                Spacer(Modifier.height(4.dp))
-                // 表里互换
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.weight(1f)) {
-                        SuiteGhostButton(t("交换表里图", "交換表裡圖", "Swap cover/inner"), SuBlue) {
-                            val t = frontBmp; frontBmp = backBmp; backBmp = t
+
+            FeatureSection(
+                title = t("输出尺寸", "輸出尺寸", "Output size"),
+                subtitle = t("长边等比缩放", "長邊等比縮放", "Scale by longest edge"),
+                icon = MiuixIcons.Symbol.Resolution
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    FeatureSegmented(
+                        options = listOf(t("原尺寸", "原尺寸", "Full"), "75%", "50%"),
+                        selected = when (outScale) { 0.75f -> 1; 0.5f -> 2; else -> 0 },
+                        onSelect = {
+                            outScale = when (it) { 1 -> 0.75f; 2 -> 0.5f; else -> 1f }
                             autoPreview()
                         }
-                    }
-                    Box(Modifier.weight(1f)) {
-                        SuiteGhostButton(t("重置图片", "重置圖片", "Reset images"), Color(0xFFE5484D)) {
-                            frontBmp = null; backBmp = null; resultBmp = null; previewBmp = null; status = ""
-                        }
-                    }
+                    )
                 }
             }
-            SuiteCard {
-                SuiteTileRow(t("输出尺寸", "輸出尺寸", "Output size"),
-                    t("缩小输出可减少体积，画布按最大边等比缩放", "縮小輸出可減少體積，畫布按最大邊等比縮放", "Smaller output = smaller file; scales by longest edge")) { }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SuiteSegButton(t("原尺寸", "原尺寸", "Full"), outScale == 1f, { outScale = 1f }, Modifier.weight(1f))
-                    SuiteSegButton("75%", outScale == 0.75f, { outScale = 0.75f }, Modifier.weight(1f))
-                    SuiteSegButton("50%", outScale == 0.5f, { outScale = 0.5f }, Modifier.weight(1f))
-                }
-            }
-            SuiteMainButton(t("生成幻影坦克", "生成幻影坦克", "Generate Phantom"), enabled = frontBmp != null && backBmp != null) { generate() }
+
+            FeatureStatus(status, loading = status.startsWith("正在"))
+            FeaturePrimaryButton(
+                text = t("生成幻影坦克", "生成幻影坦克", "Generate Phantom Tank"),
+                icon = MiuixIcons.Symbol.MagicClone,
+                enabled = frontBmp != null && backBmp != null,
+                loading = status.startsWith("正在"),
+                onClick = { generate() }
+            )
+
             if (resultBmp != null) {
-                SuiteCard {
-                    SuiteTileRow(t("黑白背景预览", "黑白背景預覽", "Black/white preview"),
-                        if (previewWhite) t("当前：白色背景", "當前：白色背景", "Now: white bg") else t("当前：黑色背景", "當前：黑色背景", "Now: black bg")) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(SuSegBg)
-                                .clickable { previewWhite = !previewWhite; refreshPreview() }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            BasicText(if (previewWhite) t("切到黑底", "切到黑底", "Switch to black") else t("切到白底", "切到白底", "Switch to white"), style = TextStyle(color = SuTitle, fontSize = 12.sp))
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    if (previewBmp != null) {
+                FeatureSection(
+                    title = t("成品预览", "成品預覽", "Result preview"),
+                    subtitle = if (previewWhite) t("白色背景", "白色背景", "White bg") else t("黑色背景", "黑色背景", "Black bg"),
+                    icon = MiuixIcons.Symbol.Photos
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        FeatureSegmented(
+                            options = listOf(t("白底预览", "白底預覽", "On white"), t("黑底预览", "黑底預覽", "On black")),
+                            selected = if (previewWhite) 0 else 1,
+                            onSelect = {
+                                previewWhite = it == 0
+                                refreshPreview()
+                            }
+                        )
+                        Spacer(Modifier.height(10.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(if (previewWhite) Color.White else Color.Black)
                                 .clickable { previewWhite = !previewWhite; refreshPreview() },
                             contentAlignment = Alignment.Center
                         ) {
-                            androidx.compose.foundation.Image(
-                                bitmap = previewBmp!!.asImageBitmap(),
-                                contentDescription = null,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                                modifier = Modifier.fillMaxWidth()
+                            if (previewBmp != null) {
+                                Image(
+                                    bitmap = previewBmp!!.asImageBitmap(),
+                                    contentDescription = t("黑白背景预览", "黑白背景預覽", "Black/white preview"),
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize().padding(4.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(7.dp))
+                        Text(
+                            t("点击图片也可切换白底 / 黑底", "點擊圖片也可切換白底 / 黑底", "Tap the image to toggle white / black"),
+                            style = TextStyle(color = SuSub, fontSize = 11.5.sp)
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        FeatureResultActions(
+                            primaryText = t("保存到相册（透明 PNG）", "保存到相冊（透明 PNG）", "Save transparent PNG"),
+                            primaryIcon = MiuixIcons.Symbol.Save,
+                            onPrimary = { requestSave(resultBmp, "mirage_tank.png") },
+                            secondary = listOf(
+                                Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
+                                    resultBmp = null; previewBmp = null; frontBmp = null; backBmp = null; status = ""
+                                }
                             )
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.weight(1f)) {
-                        SuiteGhostButton(t("保存到相册", "保存到相冊", "Save"), SuBlue) { requestSave(resultBmp, "mirage_tank.png") }
-                    }
-                    Box(Modifier.weight(1f)) {
-                        SuiteGhostButton(t("重置", "重置", "Reset"), Color(0xFFE5484D)) {
-                            resultBmp = null; previewBmp = null; frontBmp = null; backBmp = null; status = ""
-                        }
+                        )
                     }
                 }
             }
-            if (status.isNotEmpty()) {
-                BasicText(status, style = TextStyle(color = SuSub, fontSize = 13.sp))
-            }
-            Spacer(Modifier.height(72.dp))
         }
     }
 }

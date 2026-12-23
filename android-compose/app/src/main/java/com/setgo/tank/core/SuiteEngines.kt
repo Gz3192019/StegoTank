@@ -58,49 +58,57 @@ object SuiteEngines {
         val fd = frontDesat.coerceIn(0f, 1f)
         val bd = backDesat.coerceIn(0f, 1f)
         val mix = backMix.coerceIn(0f, 1f)
+        val oneFd = 1f - fd; val oneBd = 1f - bd; val oneMix = 1f - mix
+        // 批量读写像素 + 标量计算，消除逐像素 getPixel/setPixel 与 intArrayOf/FloatArray/intArray 分配
+        val fw = fScaled.width; val fh = fScaled.height
+        val bw = bScaled.width; val bh = bScaled.height
+        val fPx = IntArray(fw * fh)
+        val bPx = IntArray(bw * bh)
+        fScaled.getPixels(fPx, 0, fw, 0, 0, fw, fh)
+        bScaled.getPixels(bPx, 0, bw, 0, 0, bw, bh)
+        val outPx = IntArray(w * h)
+        var idx = 0
         for (y in 0 until h) {
+            val finY = y >= fy && y < fy + fh
+            val binY = y >= by && y < by + bh
             for (x in 0 until w) {
-                val f = if (x in fx until fx + fScaled.width && y in fy until fy + fScaled.height) fScaled.getPixel(x - fx, y - fy) else 0xFFFFFFFF.toInt()
-                val b = if (x in bx until bx + bScaled.width && y in by until by + bScaled.height) bScaled.getPixel(x - bx, y - by) else 0xFF000000.toInt()
+                val f = if (finY && x >= fx && x < fx + fw) fPx[(y - fy) * fw + (x - fx)] else 0xFFFFFFFF.toInt()
+                val b = if (binY && x >= bx && x < bx + bw) bPx[(y - by) * bw + (x - bx)] else 0xFF000000.toInt()
                 // 表图：增益（色阶缩放）+ 去色
-                val fR0 = (Color.red(f) * fg).toInt().coerceAtMost(255)
-                val fG0 = (Color.green(f) * fg).toInt().coerceAtMost(255)
-                val fB0 = (Color.blue(f) * fg).toInt().coerceAtMost(255)
+                val fR0 = (((f ushr 16) and 0xFF) * fg).toInt().coerceAtMost(255)
+                val fG0 = (((f ushr 8) and 0xFF) * fg).toInt().coerceAtMost(255)
+                val fB0 = ((f and 0xFF) * fg).toInt().coerceAtMost(255)
                 val fL = lum(fR0, fG0, fB0)
-                val tArr = intArrayOf(
-                    (fR0 * (1 - fd) + fL * fd).toInt(),
-                    (fG0 * (1 - fd) + fL * fd).toInt(),
-                    (fB0 * (1 - fd) + fL * fd).toInt()
-                )
+                val tR = (fR0 * oneFd + fL * fd).toInt()
+                val tG = (fG0 * oneFd + fL * fd).toInt()
+                val tB = (fB0 * oneFd + fL * fd).toInt()
                 // 里图：增益 + 去色
-                val bR0 = (Color.red(b) * bg).toInt().coerceAtMost(255)
-                val bG0 = (Color.green(b) * bg).toInt().coerceAtMost(255)
-                val bB0 = (Color.blue(b) * bg).toInt().coerceAtMost(255)
+                val bR0 = (((b ushr 16) and 0xFF) * bg).toInt().coerceAtMost(255)
+                val bG0 = (((b ushr 8) and 0xFF) * bg).toInt().coerceAtMost(255)
+                val bB0 = ((b and 0xFF) * bg).toInt().coerceAtMost(255)
                 val bL = lum(bR0, bG0, bB0)
-                val iArr = intArrayOf(
-                    (bR0 * (1 - bd) + bL * bd).toInt(),
-                    (bG0 * (1 - bd) + bL * bd).toInt(),
-                    (bB0 * (1 - bd) + bL * bd).toInt()
-                )
+                val iR = (bR0 * oneBd + bL * bd).toInt()
+                val iG = (bG0 * oneBd + bL * bd).toInt()
+                val iB = (bB0 * oneBd + bL * bd).toInt()
                 // 灰度解（理论精确：白底=表亮度、黑底=里亮度）
                 val aG = ((bL - fL) / 255.0 + 1.0).coerceIn(0.05, 1.0)
                 // 彩色逐通道解
-                var aMin = 1.0
-                val rgbC = FloatArray(3)
-                for (c in 0 until 3) {
-                    var ac = (iArr[c] - tArr[c]) / 255.0 + 1.0
-                    ac = ac.coerceIn(0.05, 1.0)
-                    if (ac < aMin) aMin = ac
-                    rgbC[c] = (iArr[c] / ac).toFloat().coerceAtMost(255f)
-                }
+                var acR = (iR - tR) / 255.0 + 1.0; acR = acR.coerceIn(0.05, 1.0)
+                var acG = (iG - tG) / 255.0 + 1.0; acG = acG.coerceIn(0.05, 1.0)
+                var acB = (iB - tB) / 255.0 + 1.0; acB = acB.coerceIn(0.05, 1.0)
+                val aMin = minOf(acR, acG, acB)
+                val rgbR = (iR / acR).toFloat().coerceAtMost(255f)
+                val rgbG = (iG / acG).toFloat().coerceAtMost(255f)
+                val rgbB = (iB / acB).toFloat().coerceAtMost(255f)
                 // 混合权重：alpha 在灰度解与彩色解之间插值；RGB 同步插值
-                val aEff = (aG * mix + aMin * (1 - mix)).coerceIn(0.05, 1.0)
-                val r = (rgbC[0] * (1 - mix) + (iArr[0] / aEff) * mix).toInt().coerceAtMost(255)
-                val g = (rgbC[1] * (1 - mix) + (iArr[1] / aEff) * mix).toInt().coerceAtMost(255)
-                val bl = (rgbC[2] * (1 - mix) + (iArr[2] / aEff) * mix).toInt().coerceAtMost(255)
-                out.setPixel(x, y, Color.argb((aEff * 255).toInt(), r, g, bl))
+                val aEff = (aG * mix + aMin * oneMix).coerceIn(0.05, 1.0)
+                val r = (rgbR * oneMix + (iR / aEff) * mix).toInt().coerceAtMost(255)
+                val g = (rgbG * oneMix + (iG / aEff) * mix).toInt().coerceAtMost(255)
+                val bl = (rgbB * oneMix + (iB / aEff) * mix).toInt().coerceAtMost(255)
+                outPx[idx++] = ((aEff * 255).toInt() shl 24) or (r shl 16) or (g shl 8) or bl
             }
         }
+        out.setPixels(outPx, 0, w, 0, 0, w, h)
         if (fScaled !== front) fScaled.recycle()
         if (bScaled !== back) bScaled.recycle()
         return out
@@ -129,17 +137,21 @@ object SuiteEngines {
     fun compositeOn(bmp: Bitmap, background: Int): Bitmap {
         val w = bmp.width; val h = bmp.height
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val bgR = Color.red(background); val bgG = Color.green(background); val bgB = Color.blue(background)
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                val p = bmp.getPixel(x, y)
-                val a = Color.alpha(p) / 255f
-                val r = (Color.red(p) * a + bgR * (1 - a)).toInt().coerceIn(0, 255)
-                val g = (Color.green(p) * a + bgG * (1 - a)).toInt().coerceIn(0, 255)
-                val b = (Color.blue(p) * a + bgB * (1 - a)).toInt().coerceIn(0, 255)
-                out.setPixel(x, y, Color.rgb(r, g, b))
-            }
+        val bgR = (background shr 16) and 0xFF
+        val bgG = (background shr 8) and 0xFF
+        val bgB = background and 0xFF
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        val outPx = IntArray(w * h)
+        for (i in 0 until w * h) {
+            val p = px[i]
+            val a = ((p ushr 24) and 0xFF) / 255f
+            val r = (((p ushr 16) and 0xFF) * a + bgR * (1 - a)).toInt().coerceIn(0, 255)
+            val g = (((p ushr 8) and 0xFF) * a + bgG * (1 - a)).toInt().coerceIn(0, 255)
+            val b = ((p and 0xFF) * a + bgB * (1 - a)).toInt().coerceIn(0, 255)
+            outPx[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
         }
+        out.setPixels(outPx, 0, w, 0, 0, w, h)
         return out
     }
 
@@ -189,10 +201,20 @@ object SuiteEngines {
         val c = (innerThreshold / 255f).coerceIn(0f, 1f)
         val u = (1f - coverThreshold / 255f).coerceIn(0f, 1f)
         val off = (255 - innerThreshold).coerceIn(0, 255)
+        val fw = fScaled.width; val fh = fScaled.height
+        val bw = bScaled.width; val bh = bScaled.height
+        val fPx = IntArray(fw * fh)
+        val bPx = IntArray(bw * bh)
+        fScaled.getPixels(fPx, 0, fw, 0, 0, fw, fh)
+        bScaled.getPixels(bPx, 0, bw, 0, 0, bw, bh)
+        val outPx = IntArray(w * h)
+        var idx = 0
         for (y in 0 until h) {
+            val finY = y >= fy && y < fy + fh
+            val binY = y >= by && y < by + bh
             for (x in 0 until w) {
-                val f = if (x in fx until fx + fScaled.width && y in fy until fy + fScaled.height) fScaled.getPixel(x - fx, y - fy) else 0xFFFFFFFF.toInt()
-                val bk = if (x in bx until bx + bScaled.width && y in by until by + bScaled.height) bScaled.getPixel(x - bx, y - by) else 0xFF000000.toInt()
+                val f = if (finY && x >= fx && x < fx + fw) fPx[(y - fy) * fw + (x - fx)] else 0xFFFFFFFF.toInt()
+                val bk = if (binY && x >= bx && x < bx + bw) bPx[(y - by) * bw + (x - bx)] else 0xFF000000.toInt()
                 val isInner = when (method) {
                     PrismMethod.Chess -> (x + y) % 2 == 0
                     PrismMethod.Gap2 -> (x + y) % 3 == 0
@@ -204,7 +226,7 @@ object SuiteEngines {
                 val r: Int; val g: Int; val b: Int
                 if (isInner) {
                     // 里图像素：正向压缩到低亮度；反向压缩后加偏移（抬到高位）
-                    val rr = Color.red(bk); val gg = Color.green(bk); val bb = Color.blue(bk)
+                    val rr = (bk ushr 16) and 0xFF; val gg = (bk ushr 8) and 0xFF; val bb = bk and 0xFF
                     if (!reverse) {
                         r = (rr * c).toInt(); g = (gg * c).toInt(); b = (bb * c).toInt()
                     } else {
@@ -212,10 +234,11 @@ object SuiteEngines {
                     }
                 } else {
                     // 表图像素：正向压缩 + 偏移（保持较高亮度）；反向压缩到低亮度
-                    val gray = lum(Color.red(f), Color.green(f), Color.blue(f))
-                    val rr = if (coverGray) gray else Color.red(f)
-                    val gg = if (coverGray) gray else Color.green(f)
-                    val bb = if (coverGray) gray else Color.blue(f)
+                    val fr = (f ushr 16) and 0xFF; val fg0 = (f ushr 8) and 0xFF; val fb = f and 0xFF
+                    val gray = lum(fr, fg0, fb)
+                    val rr = if (coverGray) gray else fr
+                    val gg = if (coverGray) gray else fg0
+                    val bb = if (coverGray) gray else fb
                     if (!reverse) {
                         r = (rr * u).toInt() + coverThreshold
                         g = (gg * u).toInt() + coverThreshold
@@ -224,9 +247,11 @@ object SuiteEngines {
                         r = (rr * u).toInt(); g = (gg * u).toInt(); b = (bb * u).toInt()
                     }
                 }
-                out.setPixel(x, y, Color.rgb(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255)))
+                outPx[idx++] = (0xFF shl 24) or
+                    (r.coerceIn(0, 255) shl 16) or (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
             }
         }
+        out.setPixels(outPx, 0, w, 0, 0, w, h)
         if (fScaled !== front) fScaled.recycle()
         if (bScaled !== back) bScaled.recycle()
         return out
@@ -253,28 +278,29 @@ object SuiteEngines {
             var idx = y * w
             for (x in 0 until w) {
                 val p = px[idx]
-                val gray = lum(Color.red(p), Color.green(p), Color.blue(p))
+                val pr = (p ushr 16) and 0xFF; val pg = (p ushr 8) and 0xFF; val pb = p and 0xFF
+                val gray = lum(pr, pg, pb)
                 val r: Int; val g: Int; val b: Int
                 if (!reverse) {
                     if (gray <= th) {
-                        r = (Color.red(p) * e).toInt().coerceAtMost(255)
-                        g = (Color.green(p) * e).toInt().coerceAtMost(255)
-                        b = (Color.blue(p) * e).toInt().coerceAtMost(255)
+                        r = (pr * e).toInt().coerceAtMost(255)
+                        g = (pg * e).toInt().coerceAtMost(255)
+                        b = (pb * e).toInt().coerceAtMost(255)
                     } else {
                         val c = processCoverArr(px, w, x, y, cover)
-                        r = Color.red(c); g = Color.green(c); b = Color.blue(c)
+                        r = (c ushr 16) and 0xFF; g = (c ushr 8) and 0xFF; b = c and 0xFF
                     }
                 } else {
                     if (gray >= th) {
-                        r = ((Color.red(p) - th) * e).toInt().coerceIn(0, 255)
-                        g = ((Color.green(p) - th) * e).toInt().coerceIn(0, 255)
-                        b = ((Color.blue(p) - th) * e).toInt().coerceIn(0, 255)
+                        r = ((pr - th) * e).toInt().coerceIn(0, 255)
+                        g = ((pg - th) * e).toInt().coerceIn(0, 255)
+                        b = ((pb - th) * e).toInt().coerceIn(0, 255)
                     } else {
                         val c = processCoverArr(px, w, x, y, cover)
-                        r = Color.red(c); g = Color.green(c); b = Color.blue(c)
+                        r = (c ushr 16) and 0xFF; g = (c ushr 8) and 0xFF; b = c and 0xFF
                     }
                 }
-                out[idx] = Color.rgb(r, g, b)
+                out[idx] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 idx++
             }
         }
@@ -313,27 +339,36 @@ object SuiteEngines {
     fun arnold(bmp: Bitmap, iterations: Int, reverse: Boolean): Bitmap {
         val w = bmp.width; val h = bmp.height
         val n = iterations.coerceIn(1, 20)
-        var cur = bmp
-        val tmp = IntArray(w * h)
+        // IntArray 双缓冲原地轮换，替代每轮创建位图 + 逐像素 getPixel/setPixel
+        var src = IntArray(w * h)
+        bmp.getPixels(src, 0, w, 0, 0, w, h)
+        var dst = IntArray(w * h)
         for (it in 0 until n) {
-            val src = cur
-            for (y in 0 until h) {
-                for (x in 0 until w) {
-                    val nx: Int; val ny: Int
-                    if (reverse) {
-                        nx = mod(2 * x - y, w)
-                        ny = mod(-x + y, h)
-                    } else {
-                        nx = mod(x + y, w)
-                        ny = mod(x + 2 * y, h)
+            if (reverse) {
+                for (y in 0 until h) {
+                    val row = y * w
+                    for (x in 0 until w) {
+                        val nx = mod(2 * x - y, w)
+                        val ny = mod(-x + y, h)
+                        dst[ny * w + nx] = src[row + x]
                     }
-                    tmp[ny * w + nx] = src.getPixel(x, y)
+                }
+            } else {
+                for (y in 0 until h) {
+                    val row = y * w
+                    val y2 = 2 * y
+                    for (x in 0 until w) {
+                        val nx = mod(x + y, w)
+                        val ny = mod(x + y2, h)
+                        dst[ny * w + nx] = src[row + x]
+                    }
                 }
             }
-            if (cur !== bmp) cur.recycle()
-            cur = Bitmap.createBitmap(tmp, w, h, Bitmap.Config.ARGB_8888)
+            val t = src; src = dst; dst = t
         }
-        return cur
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(src, 0, w, 0, 0, w, h)
+        return out
     }
 
     private fun mod(v: Int, m: Int): Int {
@@ -346,144 +381,253 @@ object SuiteEngines {
 
     private fun lum(c: Int): Int = lum(Color.red(c), Color.green(c), Color.blue(c))
 
-    // ---------- 图片混淆（多算法，参考 2195517546/ObfuscationUtils） ----------
+    // ---------- 图片混淆（小番茄 + PicEncrypt / ybzj 兼容 + 其他可逆算法） ----------
 
     enum class ScrambleAlgo(val label: String, val needsKey: Boolean, val hint: String) {
-        Tomato("全局置乱", true, "数字密钥，全局像素置乱"),
-        Block("分块", true, "8×8 分块，块内按密钥打乱"),
-        RowPixel("行像素", true, "逐行像素按密钥打乱"),
-        PerPixel("像素级", true, "逐像素通道交换 + 异或"),
-        PicEncryptRow("行平移", true, "浮点密钥，按行循环平移"),
-        PicEncryptRowColumn("行列平移", true, "浮点密钥，行列双重平移"),
-        Sort("排序", false, "按亮度排序，无需密钥"),
-        Random("种子随机", true, "种子随机置乱"),
-        Gilbert("Gilbert曲线", false, "Gilbert 曲线重排，固定偏移，无需密钥")
+        Tomato("小番茄", false, "Gilbert 曲线 + 黄金分割偏移，兼容在线小番茄混淆/解混淆（免密钥）"),
+        Block("方块混淆", true, "PicEncrypt/ybzj 方块混淆：32×32 方块位置打乱（任意字符串密钥）"),
+        RowPixel("行像素", true, "PicEncrypt/ybzj 行像素混淆：逐行像素重排（任意字符串密钥）"),
+        PerPixel("全像素", true, "PicEncrypt/ybzj 全像素混淆：行列同时置乱（任意字符串密钥）"),
+        PicEncryptRow("行模式", true, "PicEncrypt/ybzj 行模式混淆：逻辑斯蒂混沌置乱（小数密钥，如 0.168437）"),
+        PicEncryptRowColumn("行列混淆", true, "PicEncrypt/ybzj 行列混淆：行列双重混沌置乱（小数密钥）"),
+        Sort("排序", false, "按亮度稳定排序，无密钥"),
+        Random("种子随机", true, "种子随机全局置乱（任意字符串）")
     }
 
     /**
      * 多算法图片混淆 / 还原。所有算法可逆：混淆与还原必须使用相同算法与密钥。
-     * 密钥要求：Tomato 数字；PicEncryptRow/PicEncryptRowColumn 浮点；其余任意字符串；Sort 忽略密钥。
+     * - Tomato：与网络「小番茄图片混淆」逐像素兼容（Gilbert 曲线 + 黄金分割偏移，免密钥；可选浮点倍率）。
+     * - Block / RowPixel / PerPixel / PicEncryptRow / PicEncryptRowColumn：与 PicEncrypt / ybzj 五种模式兼容。
+     *   Block 遇到非 32 倍数尺寸会补边到 32 的倍数（与 ybzj 一致，输出尺寸可能变大）。
+     * 密钥要求：PicEncryptRow / PicEncryptRowColumn 为浮点；其余字符串算法任意字符串（按 UTF-8 取 MD5）；Sort 忽略密钥。
      */
     fun obfuscate(bmp: Bitmap, algo: ScrambleAlgo, key: String, reverse: Boolean): Bitmap {
         val w = bmp.width; val h = bmp.height
         val n = w * h
         val px = IntArray(n)
         bmp.getPixels(px, 0, w, 0, 0, w, h)
+        var outW = w; var outH = h; var outPx = px
         when (algo) {
             ScrambleAlgo.Tomato -> {
-                val seed = key.trim().toLongOrNull() ?: 114514L
-                val perm = permutation(n, seed)
-                if (reverse) applyInverse(px, perm) else applyPerm(px, perm)
-            }
-            ScrambleAlgo.Random -> {
-                val seed = key.hashCode().toLong()
-                val perm = permutation(n, seed)
-                if (reverse) applyInverse(px, perm) else applyPerm(px, perm)
-            }
-            ScrambleAlgo.Block -> {
-                val seed = key.hashCode().toLong()
-                val bs = 8
-                val out2 = IntArray(n)
-                for (by in 0 until h step bs) {
-                    for (bx in 0 until w step bs) {
-                        val bw = minOf(bs, w - bx); val bh = minOf(bs, h - by)
-                        val cells = ArrayList<Int>(bw * bh)
-                        for (yy in by until by + bh) for (xx in bx until bx + bw) cells.add(yy * w + xx)
-                        val perm = permutation(cells.size, seed + (by / bs) * 131L + (bx / bs) * 17L + 7L)
-                        if (!reverse) {
-                            for (i in cells.indices) out2[cells[i]] = px[cells[perm[i]]]
-                        } else {
-                            for (i in cells.indices) out2[cells[perm[i]]] = px[cells[i]]
-                        }
-                    }
-                }
-                System.arraycopy(out2, 0, px, 0, n)
-            }
-            ScrambleAlgo.RowPixel -> {
-                val seed = key.hashCode().toLong()
-                for (y in 0 until h) {
-                    val perm = permutation(w, seed + y * 7919L)
-                    val row = IntArray(w)
-                    val src = y * w
-                    if (!reverse) {
-                        for (x in 0 until w) row[x] = px[src + perm[x]]
-                    } else {
-                        for (x in 0 until w) row[perm[x]] = px[src + x]
-                    }
-                    System.arraycopy(row, 0, px, src, w)
-                }
-            }
-            ScrambleAlgo.PerPixel -> {
-                val rnd = java.util.Random(key.hashCode().toLong())
-                for (i in 0 until n) {
-                    val p = px[i]
-                    var r = (p ushr 16) and 0xFF; var g = (p ushr 8) and 0xFF; var b = p and 0xFF
-                    val mode = rnd.nextInt(3)
-                    val xv = rnd.nextInt(256)
-                    if (!reverse) {
-                        when (mode) { 0 -> { val t = r; r = g; g = t }; 1 -> { val t = g; g = b; b = t }; 2 -> { val t = r; r = b; b = t } }
-                        r = r xor xv; g = g xor xv; b = b xor xv
-                    } else {
-                        r = r xor xv; g = g xor xv; b = b xor xv
-                        when (mode) { 0 -> { val t = r; r = g; g = t }; 1 -> { val t = g; g = b; b = t }; 2 -> { val t = r; r = b; b = t } }
-                    }
-                    px[i] = (p and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
-                }
-            }
-            ScrambleAlgo.PicEncryptRow -> {
-                val f = key.trim().toDoubleOrNull() ?: 0.114514
-                val seed = kotlin.math.abs((f * 1000000).toLong()).coerceAtLeast(1L)
-                for (y in 0 until h) {
-                    val shift = ((y + 1) * seed % w).toInt()
-                    val src = y * w
-                    val row = IntArray(w)
-                    if (!reverse) {
-                        for (x in 0 until w) row[(x + shift) % w] = px[src + x]
-                    } else {
-                        for (x in 0 until w) row[((x - shift) % w + w) % w] = px[src + x]
-                    }
-                    System.arraycopy(row, 0, px, src, w)
-                }
-            }
-            ScrambleAlgo.PicEncryptRowColumn -> {
-                val f = key.trim().toDoubleOrNull() ?: 0.114514
-                val seed = kotlin.math.abs((f * 1000000).toLong()).coerceAtLeast(1L)
-                val tmp = IntArray(n)
-                for (y in 0 until h) {
-                    val shift = ((y + 1) * seed % w).toInt()
-                    val src = y * w
-                    if (!reverse) { for (x in 0 until w) tmp[src + (x + shift) % w] = px[src + x] }
-                    else { for (x in 0 until w) tmp[src + ((x - shift) % w + w) % w] = px[src + x] }
-                }
-                for (x in 0 until w) {
-                    val shift = ((x + 1) * seed % h).toInt()
-                    if (!reverse) { for (y in 0 until h) px[((y + shift) % h) * w + x] = tmp[y * w + x] }
-                    else { for (y in 0 until h) px[(((y - shift) % h + h) % h) * w + x] = tmp[y * w + x] }
-                }
-            }
-            ScrambleAlgo.Sort -> {
-                val idx = (0 until n).sortedBy { lum(px[it]) }
-                val tmp = px.copyOf()
-                if (!reverse) { for (i in 0 until n) px[i] = tmp[idx[i]] }
-                else { for (i in 0 until n) px[idx[i]] = tmp[i] }
-            }
-            ScrambleAlgo.Gilbert -> {
-                // Gilbert 空间填充曲线：把二维像素映射为一维序列，再沿序列按固定偏移循环平移。
-                // 偏移量固定（无需密钥）：floor((√5-1)/2 * totalPixels) % totalPixels，正反互为逆。
+                // 与 ybzj / 在线小番茄一致：offset = round((√5-1)/2 × N × key)，默认 key = 1
+                val scale = key.trim().toDoubleOrNull() ?: 1.0
+                val rawOff = Math.round(((Math.sqrt(5.0) - 1.0) / 2.0) * n * scale)
+                val off = (((rawOff % n) + n) % n).toInt()
                 val curve = gilbertCurve(w, h)
-                val off = gilbertShift(n)
                 val tmp = IntArray(n)
                 if (!reverse) {
                     for (i in 0 until n) tmp[curve[(i + off) % n]] = px[curve[i]]
                 } else {
                     for (i in 0 until n) tmp[curve[i]] = px[curve[(i + off) % n]]
                 }
-                System.arraycopy(tmp, 0, px, 0, n)
+                outPx = tmp
+            }
+            ScrambleAlgo.Block -> {
+                // PicEncrypt BlockScramble：32×32 方块位置打乱，非整倍尺寸先补边到 32 的倍数
+                val xArr = md5Shuffle(32, key)
+                val yArr = md5Shuffle(32, key)
+                val bw = if (w % 32 > 0) w + 32 - w % 32 else w
+                val bh = if (h % 32 > 0) h + 32 - h % 32 else h
+                val blockW = bw / 32
+                val blockH = bh / 32
+                val out = IntArray(bw * bh)
+                if (!reverse) {
+                    for (i in 0 until bw) {
+                        for (j in 0 until bh) {
+                            var nn = j
+                            var m = (xArr[(nn / blockH) % 32] * blockW + i) % bw
+                            m = xArr[m / blockW] * blockW + m % blockW
+                            nn = (yArr[(m / blockW) % 32] * blockH + nn) % bh
+                            nn = yArr[nn / blockH] * blockH + nn % blockH
+                            out[i + j * bw] = px[(m % w) + (nn % h) * w]
+                        }
+                    }
+                } else {
+                    for (i in 0 until bw) {
+                        for (j in 0 until bh) {
+                            var nn = j
+                            var m = (xArr[(nn / blockH) % 32] * blockW + i) % bw
+                            m = xArr[m / blockW] * blockW + m % blockW
+                            nn = (yArr[(m / blockW) % 32] * blockH + nn) % bh
+                            nn = yArr[nn / blockH] * blockH + nn % blockH
+                            out[m + nn * bw] = px[(i % w) + (j % h) * w]
+                        }
+                    }
+                }
+                outW = bw; outH = bh; outPx = out
+            }
+            ScrambleAlgo.RowPixel -> {
+                // PicEncrypt RowPixelScramble：xArray = MD5(key + i) Fisher-Yates，逐行像素重排
+                val xArr = md5Shuffle(w, key)
+                val out = IntArray(n)
+                if (!reverse) {
+                    for (i in 0 until w) {
+                        for (j in 0 until h) {
+                            val m = xArr[(xArr[j % w] + i) % w]
+                            out[i + j * w] = px[m + j * w]
+                        }
+                    }
+                } else {
+                    for (i in 0 until w) {
+                        for (j in 0 until h) {
+                            val m = xArr[(xArr[j % w] + i) % w]
+                            out[m + j * w] = px[i + j * w]
+                        }
+                    }
+                }
+                outPx = out
+            }
+            ScrambleAlgo.PerPixel -> {
+                // PicEncrypt PerPixelScramble：行列同时按 xArray / yArray 置换（对应 ybzj「全像素混淆」）
+                val xArr = md5Shuffle(w, key)
+                val yArr = md5Shuffle(h, key)
+                val out = IntArray(n)
+                if (!reverse) {
+                    for (i in 0 until w) {
+                        for (j in 0 until h) {
+                            val m = xArr[(xArr[j % w] + i) % w]
+                            val nn = yArr[(yArr[m % h] + j) % h]
+                            out[i + j * w] = px[m + nn * w]
+                        }
+                    }
+                } else {
+                    for (i in 0 until w) {
+                        for (j in 0 until h) {
+                            val m = xArr[(xArr[j % w] + i) % w]
+                            val nn = yArr[(yArr[m % h] + j) % h]
+                            out[m + nn * w] = px[i + j * w]
+                        }
+                    }
+                }
+                outPx = out
+            }
+            ScrambleAlgo.PicEncryptRow -> {
+                // PicEncrypt RowScramble：单组逻辑斯蒂混沌序列（x1 = key）按列置换
+                val k = key.trim().toDoubleOrNull() ?: 0.114514
+                val positions = logisticPositions(k, w).first
+                val out = IntArray(n)
+                for (i in 0 until w) {
+                    val m = positions[i]
+                    for (j in 0 until h) {
+                        val o = j * w
+                        if (!reverse) out[i + o] = px[m + o] else out[m + o] = px[i + o]
+                    }
+                }
+                outPx = out
+            }
+            ScrambleAlgo.PicEncryptRowColumn -> {
+                // PicEncrypt RowColumnScramble：先逐行（宽度混沌）再逐列（高度混沌），密钥链式续接
+                val k = key.trim().toDoubleOrNull() ?: 0.114514
+                val out = px.copyOf()
+                var x = k
+                if (!reverse) {
+                    // 第一遍：newPixels 为原图快照，逐行把像素按宽度混沌序列写回 px
+                    for (j in 0 until h) {
+                        val pair = logisticPositions(x, w); x = pair.second
+                        val pos = pair.first
+                        val o = j * w
+                        for (i in 0 until w) px[i + o] = out[pos[i] + o]
+                    }
+                    // 第二遍：逐列按高度混沌序列写入 newPixels
+                    x = k
+                    for (i in 0 until w) {
+                        val pair = logisticPositions(x, h); x = pair.second
+                        val pos = pair.first
+                        for (j in 0 until h) out[i + j * w] = px[i + pos[j] * w]
+                    }
+                    outPx = out
+                } else {
+                    val work = px.copyOf()
+                    for (i in 0 until w) {
+                        val pair = logisticPositions(x, h); x = pair.second
+                        val pos = pair.first
+                        for (j in 0 until h) px[i + pos[j] * w] = out[i + j * w]
+                    }
+                    x = k
+                    for (j in 0 until h) {
+                        val pair = logisticPositions(x, w); x = pair.second
+                        val pos = pair.first
+                        val o = j * w
+                        for (i in 0 until w) work[pos[i] + o] = px[i + o]
+                    }
+                    outPx = work
+                }
+            }
+            ScrambleAlgo.Sort -> {
+                // 亮度只有 0..255：稳定计数排序 O(n)，取代 sortedBy 的 O(n log n) 装箱比较
+                val lums = ByteArray(n)
+                val count = IntArray(256)
+                for (i in 0 until n) {
+                    val p = px[i]
+                    val l = lum((p ushr 16) and 0xFF, (p ushr 8) and 0xFF, p and 0xFF)
+                    lums[i] = l.toByte()
+                    count[l]++
+                }
+                var acc = 0
+                for (v in 0..255) { val c = count[v]; count[v] = acc; acc += c }
+                val idx = IntArray(n)
+                for (i in 0 until n) {
+                    val l = lums[i].toInt() and 0xFF
+                    idx[count[l]++] = i
+                }
+                val tmp = px.copyOf()
+                if (!reverse) { for (i in 0 until n) px[i] = tmp[idx[i]] }
+                else { for (i in 0 until n) px[idx[i]] = tmp[i] }
+            }
+            ScrambleAlgo.Random -> {
+                val seed = key.hashCode().toLong()
+                val perm = permutation(n, seed)
+                if (reverse) applyInverse(px, perm) else applyPerm(px, perm)
             }
         }
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        out.setPixels(px, 0, w, 0, 0, w, h)
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        out.setPixels(outPx, 0, outW, 0, 0, outW, outH)
         return out
+    }
+
+    /** PicEncrypt BasePixelScramble.shuffle：MD5(key + i) 前 7 位十六进制取模做 Fisher-Yates（与 Java 版逐字节一致） */
+    private fun md5Shuffle(length: Int, key: String): IntArray {
+        val arr = IntArray(length) { it }
+        if (length <= 1) return arr
+        val md = java.security.MessageDigest.getInstance("MD5")
+        val hex = CharArray(32)
+        val digits = "0123456789abcdef"
+        for (i in length - 1 downTo 1) {
+            val d = md.digest((key + i).toByteArray(Charsets.UTF_8))
+            var p = 0
+            for (b in d) {
+                val v = b.toInt() and 0xFF
+                hex[p++] = digits[v ushr 4]
+                hex[p++] = digits[v and 0x0F]
+            }
+            var v = 0
+            for (k in 0 until 7) {
+                val c = hex[k]
+                v = (v shl 4) or (if (c <= '9') (c - '0') else (c - 'a' + 10))
+            }
+            val rand = v % (i + 1)
+            val t = arr[rand]; arr[rand] = arr[i]; arr[i] = t
+        }
+        return arr
+    }
+
+    /**
+     * PicEncrypt BasePicEncryptScramble：generateLogistic(x1, n) 生成逻辑斯蒂映射并用
+     * Arrays.sort(Comparator: a[0] > b[0] ? 1 : -1) 取排序位置；返回 positions 与第 n-1 项 x（用于行/列密钥续接）。
+     */
+    private fun logisticPositions(x1: Double, n: Int): Pair<IntArray, Double> {
+        if (n <= 0) return IntArray(0) to x1
+        val arr = Array(n) { DoubleArray(2) }
+        var x = x1
+        arr[0][0] = x; arr[0][1] = 0.0
+        for (i in 1 until n) {
+            x = 3.9999999 * x * (1 - x)
+            arr[i][0] = x; arr[i][1] = i.toDouble()
+        }
+        val lastX = x
+        java.util.Arrays.sort(arr, java.util.Comparator<DoubleArray> { a, b -> if (a[0] > b[0]) 1 else -1 })
+        val positions = IntArray(n) { arr[it][1].toInt() }
+        return positions to lastX
     }
 
     private fun permutation(n: Int, seed: Long): IntArray {
@@ -506,14 +650,7 @@ object SuiteEngines {
         for (i in px.indices) px[perm[i]] = tmp[i]
     }
 
-    // ---------- Gilbert 空间填充曲线（参考 moxuangenet 图片混淆 / jakubcerveny-gilbert 算法） ----------
-
-    /** Gilbert 固定偏移量：floor((√5-1)/2 * totalPixels) % totalPixels，无密钥、固定、自动可逆。 */
-    private fun gilbertShift(totalPixels: Int): Int {
-        val n = totalPixels
-        if (n <= 0) return 0
-        return (floor(((sqrt(5.0) - 1.0) / 2.0) * n) % n).toInt()
-    }
+    // ---------- Gilbert 空间填充曲线（与 jakubcerveny/gilbert 及在线小番茄实现一致） ----------
 
     /**
      * 生成覆盖 w×h 图像的 Gilbert 曲线访问顺序（恰好 w*h 个点）。
@@ -558,6 +695,4 @@ object SuiteEngines {
         if (w >= h) rec(0, 0, w, 0, 0, h) else rec(0, 0, 0, h, w, 0)
         return curve
     }
-
-    private fun floor(v: Double): Double = kotlin.math.floor(v)
 }

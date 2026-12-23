@@ -23,10 +23,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Key
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.MagicClone
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Reset
+import top.yukonga.miuix.kmp.icon.symbol.Save
+import top.yukonga.miuix.kmp.icon.symbol.Tune
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,13 +67,15 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.setgo.tank.ui.SuiteImmersivePage
+import com.setgo.tank.ui.LocalSuiteTopInset
 
 /**
  * 图片混淆二级页：多种可逆混淆算法。
  * 链式操作：混淆/还原结果直接作为下一次输入，可连续操作；保存统一为 PNG 无损（JPEG 会失真导致还原失败）。
  */
 @Composable
-fun ArnoldScreen(onBack: () -> Unit, loadPath: String? = null) {
+fun ArnoldScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -71,8 +84,8 @@ fun ArnoldScreen(onBack: () -> Unit, loadPath: String? = null) {
     var currentBmp by remember { mutableStateOf<Bitmap?>(null) }   // 当前工作图（链式结果）
     var scrambles by remember { mutableIntStateOf(0) }             // 已混淆次数
     var restores by remember { mutableIntStateOf(0) }              // 已还原次数
-    var algo by remember { mutableStateOf(SuiteEngines.ScrambleAlgo.Gilbert) }
-    var key by remember { mutableStateOf("114514") }
+    var algo by remember { mutableStateOf(SuiteEngines.ScrambleAlgo.Tomato) }
+    var key by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -165,150 +178,156 @@ fun ArnoldScreen(onBack: () -> Unit, loadPath: String? = null) {
         else -> t("已混淆 " + scrambles + " 次 · 已还原 " + restores + " 次", "已混淆 " + scrambles + " 次 · 已還原 " + restores + " 次", "Scrambled x" + scrambles + " · restored x" + restores)
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(SuBg)) {
-        SuiteFadingTopBar(
-            title = t("图片混淆", "圖片混淆", "Image Scramble"),
-            scrollOffset = scrollState.value.toFloat(),
-            onBack = onBack
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SuiteCard {
-                SuiteTileRow(t("原理", "原理", "How it works"), t("参考 ObfuscationUtils：多种可逆混淆算法，用相同算法与密钥即可无损还原；混淆结果即下一张输入图，可链式连续操作", "參考 ObfuscationUtils：多種可逆混淆算法，用相同算法與密鑰即可無損還原；混淆結果即下一張輸入圖，可鏈式連續操作", "From ObfuscationUtils: reversible scrambles; each result feeds the next operation")) { }
-            }
-            // ===== 顶部当前状态 =====
-            SuiteCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SuSegBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val cb = currentBmp
-                        if (cb != null) {
-                            Image(
-                                bitmap = cb.asImageBitmap(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-                            )
-                        } else {
-                            BasicText("图", style = TextStyle(color = SuSub, fontSize = 15.sp))
-                        }
-                    }
-                    Spacer(Modifier.padding(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        BasicText(t("当前状态", "當前狀態", "Current state"), style = TextStyle(color = SuTitle, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
-                        BasicText(stateText(), style = TextStyle(color = SuSub, fontSize = 13.sp))
-                    }
-                }
-            }
-            SuitePickCard(
-                title = if (originalBmp == null) t("选择原始图片", "選擇原始圖片", "Pick original image") else t("更换图片", "更換圖片", "Change image"),
-                hint = t("点击选择图片（重新选图会重置链式状态）", "點擊選擇圖片（重新選圖會重置鏈式狀態）", "Tap to pick an image (resets the chain)"),
-                color = Color(0xFFFF7A00),
-                bmp = currentBmp,
-                onClick = { pickSrc.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+SuiteImmersivePage(
+        title = t("图片混淆", "圖片混淆", "Image Scramble"),
+        onBack = onBack,
+        trailing = {
+            SuiteTopAction(
+                text = t("历史", "歷史", "History"),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+                onClick = onOpenHistory,
             )
-            SuiteCard {
-                SuiteTileRow(t("混淆算法", "混淆算法", "Algorithm"), t("算法与密钥需牢记，还原时保持一致", "算法與密鑰需牢記，還原時保持一致", "Remember the algo & key for restore")) { }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SuiteSegButton(t("Gilbert曲线", "Gilbert曲線", "Gilbert curve"), algo == SuiteEngines.ScrambleAlgo.Gilbert, { algo = SuiteEngines.ScrambleAlgo.Gilbert }, Modifier.weight(1f))
-                    SuiteSegButton(t("全局置乱", "全局置亂", "Global shuffle"), algo == SuiteEngines.ScrambleAlgo.Tomato, { algo = SuiteEngines.ScrambleAlgo.Tomato }, Modifier.weight(1f))
-                    SuiteSegButton(t("分块", "分塊", "Block"), algo == SuiteEngines.ScrambleAlgo.Block, { algo = SuiteEngines.ScrambleAlgo.Block }, Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SuiteSegButton(t("行像素", "行像素", "Row pixel"), algo == SuiteEngines.ScrambleAlgo.RowPixel, { algo = SuiteEngines.ScrambleAlgo.RowPixel }, Modifier.weight(1f))
-                    SuiteSegButton(t("像素级", "像素級", "Per pixel"), algo == SuiteEngines.ScrambleAlgo.PerPixel, { algo = SuiteEngines.ScrambleAlgo.PerPixel }, Modifier.weight(1f))
-                    SuiteSegButton(t("行平移", "行平移", "Row shift"), algo == SuiteEngines.ScrambleAlgo.PicEncryptRow, { algo = SuiteEngines.ScrambleAlgo.PicEncryptRow }, Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SuiteSegButton(t("行列平移", "行列平移", "Row+col shift"), algo == SuiteEngines.ScrambleAlgo.PicEncryptRowColumn, { algo = SuiteEngines.ScrambleAlgo.PicEncryptRowColumn }, Modifier.weight(1f))
-                    SuiteSegButton(t("排序", "排序", "Sort"), algo == SuiteEngines.ScrambleAlgo.Sort, { algo = SuiteEngines.ScrambleAlgo.Sort }, Modifier.weight(1f))
-                    SuiteSegButton(t("种子随机", "種子隨機", "Seed random"), algo == SuiteEngines.ScrambleAlgo.Random, { algo = SuiteEngines.ScrambleAlgo.Random }, Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(8.dp))
-                BasicText(t("当前：", "當前：", "Now: ") + algoLabel(algo) + " — " + algoHint(algo), style = TextStyle(color = SuSub, fontSize = 12.sp))
-            }
-            if (algo.needsKey) {
-                SuiteCard {
-                    SuiteTileRow(t("密钥", "密鑰", "Key"), t("混淆与还原必须使用相同密钥", "混淆與還原必須使用相同密鑰", "Same key needed for restore")) { }
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SuSegBg)
-                            .border(1.dp, SuBlue.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                    ) {
-                        BasicTextField(
-                            value = key,
-                            onValueChange = { if (algo.needsKey || it.isBlank()) key = it },
-                            textStyle = TextStyle(color = SuTitle, fontSize = 14.sp),
-                            singleLine = true,
-                            enabled = algo.needsKey,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (key.isEmpty() && algo.needsKey) {
-                        BasicText(t("输入密钥（全局置乱=数字；行平移/行列平移=浮点；其余任意字符串）", "輸入密鑰（全局置亂=數字；行平移/行列平移=浮點；其餘任意字符串）", "Key: Global=number; Row/RowColumn=float; others any string"), style = TextStyle(color = SuSub, fontSize = 12.sp))
-                    }
-                }
-            }
-            SuiteMainButton(t("开始混淆", "開始混淆", "Scramble"), enabled = currentBmp != null) { runScramble() }
-            Spacer(Modifier.height(0.dp))
-            SuiteGhostButton(t("还原（对当前图）", "還原（對當前圖）", "Restore (current)"), SuBlue) { runRestore() }
-            if (currentBmp != null) {
-                SuiteCard {
-                    SuiteTileRow(t("当前图片", "當前圖片", "Current image"), t("点击图片可全屏查看", "點擊圖片可全屏查看", "Tap image to view full screen")) { }
-                    Spacer(Modifier.height(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White)
-                            .clickable { previewBmp = currentBmp },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            bitmap = currentBmp!!.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.weight(1f)) {
-                        SuiteGhostButton(t("保存到相册", "保存到相冊", "Save"), SuBlue) { requestSave(currentBmp, saveName()) }
-                    }
-                    Box(Modifier.weight(1f)) {
-                        SuiteGhostButton(t("重置", "重置", "Reset"), Color(0xFFE5484D)) {
-                            currentBmp = null; originalBmp = null; scrambles = 0; restores = 0; status = ""
-                        }
-                    }
-                }
-                BasicText(
-                    t("提示：结果保存为 PNG 无损格式（JPEG 会失真导致无法还原）", "提示：結果保存為 PNG 無損格式（JPEG 會失真導致無法還原）", "Note: results are saved as lossless PNG (JPEG corrupts pixels and breaks restore)"),
-                    style = TextStyle(color = SuSub, fontSize = 12.sp)
+        },
+    ) {
+        FeatureColumn(scrollState = scrollState) {
+            FeatureHero(
+                headline = t("把照片揉碎，再无损拼回来", "把照片揉碎，再無損拼回來", "Scramble a photo, then restore it losslessly"),
+                body = t("兼容小番茄与 PicEncrypt 系 8 种可逆算法，结果可继续作为下一张输入图链式操作。", "兼容小番茄與 PicEncrypt 系 8 種可逆演算法，結果可繼續作為下一張輸入圖鏈式操作。", "8 reversible algorithms; each result can feed the next operation."),
+                icon = MiuixIcons.Symbol.Layers,
+                tint = Color(0xFF0EA5A4),
+                badges = listOf(t("8 种算法", "8 種演算法", "8 algorithms"), t("可逆还原", "可逆還原", "Reversible"), t("PNG 无损", "PNG 無損", "PNG lossless"))
+            )
+
+            FeatureStage(
+                label = if (originalBmp == null) t("原始图片", "原始圖片", "Original image") else t("当前工作图", "當前工作圖", "Working image"),
+                bmp = currentBmp,
+                placeholderTitle = t("选择一张要混淆的图片", "選擇一張要混淆的圖片", "Choose an image to scramble"),
+                placeholderHint = t("重新选图会把链式计数归零，从原始图重新开始", "重新選圖會把鏈式計數歸零，從原始圖重新開始", "Picking again resets the chain counter"),
+                onPick = { pickSrc.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                accent = Color(0xFF0EA5A4),
+                required = true,
+                onClear = { currentBmp = null; originalBmp = null; scrambles = 0; restores = 0; status = "" }
+            )
+
+            if (currentBmp != null && (scrambles > 0 || restores > 0)) {
+                FeatureNote(
+                    text = t("当前状态：", "當前狀態：", "Current: ") + stateText() + t(" · 继续混淆下一轮，或按原算法/密钥还原", " · 繼續混淆下一輪，或按原演算法/密鑰還原", " · scramble again or restore with the same algo/key"),
+                    icon = MiuixIcons.Symbol.Refresh,
+                    tint = Color(0xFF0EA5A4)
                 )
             }
-            if (status.isNotEmpty()) {
-                BasicText(status, style = TextStyle(color = SuSub, fontSize = 13.sp))
+
+            FeatureSection(
+                title = t("混淆算法", "混淆演算法", "Algorithm"),
+                subtitle = t("当前：", "當前：", "Now: ") + algoLabel(algo),
+                icon = MiuixIcons.Symbol.Tune
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    fun choose(a: SuiteEngines.ScrambleAlgo) {
+                        algo = a
+                        key = when (a) {
+                            SuiteEngines.ScrambleAlgo.PicEncryptRow,
+                            SuiteEngines.ScrambleAlgo.PicEncryptRowColumn -> "0.168437"
+                            SuiteEngines.ScrambleAlgo.Block,
+                            SuiteEngines.ScrambleAlgo.RowPixel,
+                            SuiteEngines.ScrambleAlgo.PerPixel,
+                            SuiteEngines.ScrambleAlgo.Random -> "123456"
+                            else -> ""
+                        }
+                    }
+                    val algos = listOf(
+                        SuiteEngines.ScrambleAlgo.Tomato,
+                        SuiteEngines.ScrambleAlgo.Block,
+                        SuiteEngines.ScrambleAlgo.RowPixel,
+                        SuiteEngines.ScrambleAlgo.PerPixel,
+                        SuiteEngines.ScrambleAlgo.PicEncryptRow,
+                        SuiteEngines.ScrambleAlgo.PicEncryptRowColumn,
+                        SuiteEngines.ScrambleAlgo.Sort,
+                        SuiteEngines.ScrambleAlgo.Random
+                    )
+                    FeatureChoiceGrid(
+                        options = algos.map { algoLabel(it) },
+                        selected = algos.indexOf(algo),
+                        onSelect = { choose(algos[it]) },
+                        columns = 3
+                    )
+                    Spacer(Modifier.height(11.dp))
+                    FeatureNote(
+                        text = algoLabel(algo) + " · " + algoHint(algo),
+                        icon = MiuixIcons.Symbol.Info,
+                        tint = Color(0xFF0EA5A4)
+                    )
+                }
             }
-            Spacer(Modifier.height(8.dp))
+
+            if (algo.needsKey) {
+                FeatureSection(
+                    title = t("密钥", "密鑰", "Key"),
+                    subtitle = t("混淆 / 还原保持一致", "混淆 / 還原保持一致", "Same for both directions"),
+                    icon = MiuixIcons.Symbol.Key
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        FeatureTextField(
+                            value = key,
+                            onValueChange = { key = it },
+                            placeholder = t("输入密钥…", "輸入密鑰…", "Enter key…"),
+                            enabled = algo.needsKey
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            t("方块 / 行像素 / 全像素 = 任意字符串（与 ybzj 一致）；行模式 / 行列混淆 = 小数（如 0.168437）", "方塊 / 行像素 / 全像素 = 任意字串（與 ybzj 一致）；行模式 / 行列混淆 = 小數（如 0.168437）", "Block/Row/All pixel: any string; Row mode/Row+col: decimal (e.g. 0.168437)"),
+                            style = TextStyle(color = SuSub, fontSize = 11.5.sp, lineHeight = 16.sp)
+                        )
+                    }
+                }
+            } else {
+                FeatureNote(
+                    text = t("该算法免密钥，直接混淆 / 还原即可。", "該演算法免密鑰，直接混淆 / 還原即可。", "This algorithm needs no key."),
+                    icon = MiuixIcons.Symbol.Ok,
+                    tint = Color(0xFF0EA5A4)
+                )
+            }
+
+            FeatureStatus(status, loading = status.startsWith("正在"))
+            FeaturePrimaryButton(
+                text = t("开始混淆", "開始混淆", "Scramble current"),
+                icon = MiuixIcons.Symbol.MagicClone,
+                enabled = currentBmp != null && (!algo.needsKey || key.isNotBlank()),
+                loading = status.startsWith("正在"),
+                onClick = { runScramble() }
+            )
+            FeatureSecondaryButton(
+                text = t("对当前图还原", "對當前圖還原", "Restore current"),
+                icon = MiuixIcons.Symbol.Reset,
+                enabled = currentBmp != null && (!algo.needsKey || key.isNotBlank()),
+                onClick = { runRestore() },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (currentBmp != null) {
+                FeatureResultCard(
+                    title = t("当前图片", "當前圖片", "Current image"),
+                    bmp = currentBmp,
+                    subtitle = stateText() + " · " + t("点击大图全屏查看", "點擊大圖全屏查看", "Tap image for full screen"),
+                    badge = if (scrambles + restores > 0) t("已处理", "已處理", "Processed") else t("原始", "原始", "Original"),
+                    onImageClick = { previewBmp = currentBmp }
+                ) {
+                    FeatureResultActions(
+                        primaryText = t("保存到相册（PNG 无损）", "保存到相冊（PNG 無損）", "Save lossless PNG"),
+                        primaryIcon = MiuixIcons.Symbol.Save,
+                        onPrimary = { requestSave(currentBmp, saveName()) },
+                        secondary = listOf(
+                            Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
+                                currentBmp = null; originalBmp = null; scrambles = 0; restores = 0; status = ""
+                            }
+                        )
+                    )
+                }
+                FeatureNote(
+                    text = t("结果请以 PNG 无损保存并发送原图；JPEG 压缩会破坏像素导致无法还原。", "結果請以 PNG 無損保存並發送原圖；JPEG 壓縮會破壞像素導致無法還原。", "Keep results as lossless PNG; JPEG compression breaks restoration."),
+                    icon = MiuixIcons.Symbol.Info
+                )
+            }
         }
     }
     SuiteImageViewer(bmp = previewBmp, onDismiss = { previewBmp = null })
@@ -317,26 +336,24 @@ fun ArnoldScreen(onBack: () -> Unit, loadPath: String? = null) {
 /** 混淆算法名三语映射（数据结构的 label 为中文，显示层翻译） */
 @Composable
 private fun algoLabel(a: SuiteEngines.ScrambleAlgo): String = when (a) {
-    SuiteEngines.ScrambleAlgo.Tomato -> t("全局置乱", "全局置亂", "Global shuffle")
-    SuiteEngines.ScrambleAlgo.Block -> t("分块", "分塊", "Block")
+    SuiteEngines.ScrambleAlgo.Tomato -> t("小番茄", "小番茄", "Tomato")
+    SuiteEngines.ScrambleAlgo.Block -> t("方块混淆", "方塊混淆", "Block")
     SuiteEngines.ScrambleAlgo.RowPixel -> t("行像素", "行像素", "Row pixel")
-    SuiteEngines.ScrambleAlgo.PerPixel -> t("像素级", "像素級", "Per pixel")
-    SuiteEngines.ScrambleAlgo.PicEncryptRow -> t("行平移", "行平移", "Row shift")
-    SuiteEngines.ScrambleAlgo.PicEncryptRowColumn -> t("行列平移", "行列平移", "Row+col shift")
+    SuiteEngines.ScrambleAlgo.PerPixel -> t("全像素", "全像素", "All pixel")
+    SuiteEngines.ScrambleAlgo.PicEncryptRow -> t("行模式", "行模式", "Row mode")
+    SuiteEngines.ScrambleAlgo.PicEncryptRowColumn -> t("行列混淆", "行列混淆", "Row+col")
     SuiteEngines.ScrambleAlgo.Sort -> t("排序", "排序", "Sort")
     SuiteEngines.ScrambleAlgo.Random -> t("种子随机", "種子隨機", "Seed random")
-    SuiteEngines.ScrambleAlgo.Gilbert -> t("Gilbert曲线", "Gilbert曲線", "Gilbert curve")
 }
 
 @Composable
 private fun algoHint(a: SuiteEngines.ScrambleAlgo): String = when (a) {
-    SuiteEngines.ScrambleAlgo.Tomato -> t("数字密钥，全局像素置乱", "數字密鑰，全域像素置亂", "Numeric key; global pixel shuffle")
-    SuiteEngines.ScrambleAlgo.Block -> t("8×8 分块，块内按密钥打乱", "8×8 分塊，塊內按密鑰打亂", "8×8 blocks shuffled by key")
-    SuiteEngines.ScrambleAlgo.RowPixel -> t("逐行像素按密钥打乱", "逐行像素按密鑰打亂", "Row-wise pixels shuffled by key")
-    SuiteEngines.ScrambleAlgo.PerPixel -> t("逐像素通道交换 + 异或", "逐像素通道交換 + 異或", "Per-pixel channel swap + XOR")
-    SuiteEngines.ScrambleAlgo.PicEncryptRow -> t("浮点密钥，按行循环平移", "浮點密鑰，按行循環平移", "Float key; cyclic row shift")
-    SuiteEngines.ScrambleAlgo.PicEncryptRowColumn -> t("浮点密钥，行列双重平移", "浮點密鑰，行列雙重平移", "Float key; row+col dual shift")
+    SuiteEngines.ScrambleAlgo.Tomato -> t("Gilbert 曲线 + 黄金分割偏移，免密钥，与在线小番茄混淆/解混淆互通", "Gilbert 曲線 + 黃金分割偏移，免密鑰，與線上小番茄混淆/解混淆互通", "Gilbert curve + golden offset; interoperable with online Tomato tool")
+    SuiteEngines.ScrambleAlgo.Block -> t("32×32 方块位置打乱，PicEncrypt/ybzj 方块混淆（任意字符串密钥，尺寸会补齐到 32 倍数）", "32×32 方塊位置打亂，PicEncrypt/ybzj 方塊混淆（任意字串密鑰，尺寸會補齊到 32 倍數）", "32×32 block shuffle, PicEncrypt/ybzj Block mode (string key; padded to 32)")
+    SuiteEngines.ScrambleAlgo.RowPixel -> t("逐行像素重排，PicEncrypt/ybzj 行像素混淆（任意字符串密钥）", "逐行像素重排，PicEncrypt/ybzj 行像素混淆（任意字串密鑰）", "Row-wise pixel shuffle, PicEncrypt/ybzj Row pixel mode")
+    SuiteEngines.ScrambleAlgo.PerPixel -> t("行列同时置乱，PicEncrypt/ybzj 全像素混淆（任意字符串密钥）", "行列同時置亂，PicEncrypt/ybzj 全像素混淆（任意字串密鑰）", "Row+col pixel shuffle, PicEncrypt/ybzj All pixel mode")
+    SuiteEngines.ScrambleAlgo.PicEncryptRow -> t("逻辑斯蒂混沌置换，PicEncrypt/ybzj 行模式（小数密钥）", "邏輯斯蒂混沌置換，PicEncrypt/ybzj 行模式（小數密鑰）", "Logistic chaotic shuffle, PicEncrypt/ybzj Row mode (float key)")
+    SuiteEngines.ScrambleAlgo.PicEncryptRowColumn -> t("行列双重混沌置换，PicEncrypt/ybzj 行列混淆（小数密钥）", "行列雙重混沌置換，PicEncrypt/ybzj 行列混淆（小數密鑰）", "Row+col chaotic shuffle, PicEncrypt/ybzj Row+col mode (float key)")
     SuiteEngines.ScrambleAlgo.Sort -> t("按亮度排序，无需密钥", "按亮度排序，無需密鑰", "Sort by luminance; no key")
-    SuiteEngines.ScrambleAlgo.Random -> t("种子随机置乱", "種子隨機置亂", "Seed-based random shuffle")
-    SuiteEngines.ScrambleAlgo.Gilbert -> t("Gilbert 曲线重排，固定偏移，无需密钥", "Gilbert 曲線重排，固定偏移，無需密鑰", "Gilbert curve reorder, fixed offset, no key")
+    SuiteEngines.ScrambleAlgo.Random -> t("种子随机置乱（任意字符串密钥）", "種子隨機置亂（任意字串密鑰）", "Seed-based random shuffle")
 }

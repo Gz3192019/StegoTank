@@ -23,6 +23,55 @@ public final class TuyinRuler {
     /** 每个标尺位重复次数。 */
     private static final int R = PAIRS.length / K;
 
+    /** 标尺 RS 编解码复用同一实例（避免每次构造多项式表）。 */
+    private static final TuyinReedSolomon RULER_RS = new TuyinReedSolomon(RS_PARITY);
+
+    /**
+     * 预计算双线性采样表：x 方向 i0/i1/s 只与列号有关、y 方向只与行号有关，
+     * 嵌入时整图复用，免去每像素 2 次 floor + 除法 + clamp。
+     */
+    public static final class Sampler {
+        private final double[] lattice;
+        private final int[] i0c;
+        private final int[] i1c;
+        private final double[] s;
+        private final int[] j0c;
+        private final int[] j1c;
+        private final double[] t;
+
+        public Sampler(double[] lattice, int width, int height) {
+            this.lattice = lattice;
+            i0c = new int[width]; i1c = new int[width]; s = new double[width];
+            for (int x = 0; x < width; x++) {
+                double u = ((x + 0.5) * G) / width - 0.5;
+                int i0 = (int) Math.floor(u);
+                s[x] = u - i0;
+                i0c[x] = clampInt(i0, 0, G - 1);
+                i1c[x] = clampInt(i0 + 1, 0, G - 1);
+            }
+            j0c = new int[height]; j1c = new int[height]; t = new double[height];
+            for (int y = 0; y < height; y++) {
+                double v = ((y + 0.5) * G) / height - 0.5;
+                int j0 = (int) Math.floor(v);
+                t[y] = v - j0;
+                j0c[y] = clampInt(j0, 0, G - 1);
+                j1c[y] = clampInt(j0 + 1, 0, G - 1);
+            }
+        }
+
+        public float at(int x, int y) {
+            double sx = s[x];
+            double tx = t[y];
+            int r0 = j0c[y] * G;
+            int r1 = j1c[y] * G;
+            int xa = i0c[x];
+            int xb = i1c[x];
+            double a = lattice[r0 + xa] * (1 - sx) + lattice[r0 + xb] * sx;
+            double b = lattice[r1 + xa] * (1 - sx) + lattice[r1 + xb] * sx;
+            return (float) (a * (1 - tx) + b * tx);
+        }
+    }
+
     private static int[][] buildPairs() {
         int[] tmp = new int[G * G / 2 + G * G / 2];
         int n = 0;
@@ -59,7 +108,7 @@ public final class TuyinRuler {
             (byte) ((coverH >> 8) & 0xff),
             (byte) (coverH & 0xff),
         };
-        byte[] encoded = new TuyinReedSolomon(RS_PARITY).encode(data);
+        byte[] encoded = RULER_RS.encode(data);
         byte[] bits = new byte[K];
         for (int i = 0; i < K; i++) bits[i] = (byte) ((encoded[i >> 3] & 0xff) >> (7 - (i & 7)) & 1);
         return bits;
@@ -73,7 +122,7 @@ public final class TuyinRuler {
         }
         byte[] decoded;
         try {
-            decoded = new TuyinReedSolomon(RS_PARITY).decode(bytes);
+            decoded = RULER_RS.decode(bytes);
         } catch (Exception e) {
             return null;
         }

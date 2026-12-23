@@ -2,6 +2,9 @@ package com.setgo.tank.core
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -25,6 +28,10 @@ object UnifiedHistory {
     private const val MAX = 20
     private const val THUMB_DIR = "uni_history"
 
+    /** 写入 / 清空时自增，历史页与任何组合态历史入口据此自动刷新（页面常驻组合不会重建）。 */
+    var revision by mutableIntStateOf(0)
+        private set
+
     /** 记录一条操作（bitmap 非空时生成缩略图并落盘） */
     fun add(context: Context, module: String, action: String, bitmap: Bitmap?) {
         val thumb = bitmap?.let { saveThumb(context, it) }
@@ -42,6 +49,18 @@ object UnifiedHistory {
         for (i in (arr.length() - 1) downTo 0) newest.put(arr.get(i))
         while (newest.length() > MAX) newest.remove(newest.length() - 1)
         sp.edit().putString(KEY, newest.toString()).apply()
+        // 清掉超出 20 条后遗留的旧缩略图文件，避免 filesDir 长期堆积
+        try {
+            val keep = HashSet<String>()
+            for (i in 0 until newest.length()) {
+                val t = newest.optJSONObject(i)?.optString("thumb").orEmpty()
+                if (t.isNotEmpty()) keep.add(t)
+            }
+            File(context.filesDir, THUMB_DIR).listFiles()?.forEach { f ->
+                if (f.absolutePath !in keep) f.delete()
+            }
+        } catch (_: Throwable) { }
+        revision++
     }
 
     fun list(context: Context): List<Entry> {
@@ -67,6 +86,7 @@ object UnifiedHistory {
             val dir = File(context.filesDir, THUMB_DIR)
             dir.listFiles()?.forEach { it.delete() }
         } catch (_: Throwable) { }
+        revision++
     }
 
     /** 生成缩略图：最长边 240px，JPEG 80 压缩，存 filesDir/uni_history/thumb_<ts>.jpg */
