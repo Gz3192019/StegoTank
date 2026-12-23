@@ -74,10 +74,10 @@ object JpegTank {
      */
     fun encode(carrier: Bitmap, type: Int, data: ByteArray, password: String?): ByteArray {
         val pwd = password?.takeIf { it.isNotBlank() }
-        val sealed = if (pwd != null) SuiteCrypto.seal(data, pwd) else null
-        val flags = sealed?.flags ?: 0
-        val extra = sealed?.extra ?: EMPTY
-        val payload = sealed?.payload ?: data
+        val packed = SuiteCrypto.pack(data, pwd)
+        val flags = packed.flags
+        val extra = packed.extra
+        val payload = packed.payload
 
         val head = ByteArrayOutputStream(8 + extra.size)
         head.write('S'.code); head.write('T'.code)
@@ -270,21 +270,20 @@ object JpegTank {
         val flags = cur.nextByte()
         val len = (cur.nextByte() shl 24) or (cur.nextByte() shl 16) or (cur.nextByte() shl 8) or cur.nextByte()
         if (len < 0) throw JpegException("corrupted payload length")
-        val encrypted = (flags and SuiteCrypto.FLAG_ENCRYPTED) != 0
         val extraLen = SuiteCrypto.extraSize(flags)
         val extra = if (extraLen > 0) cur.nextBytes(extraLen) else EMPTY
         if (cur.bitsRead + len.toLong() * 8 > cur.totalBits()) throw JpegException("corrupted payload length")
         val payload = cur.nextBytes(len)
-        val data = if (encrypted) {
-            val pwd = password?.takeIf { it.isNotBlank() } ?: throw JpegException("password required")
-            try {
-                SuiteCrypto.open(payload, pwd, flags, extra)
-            } catch (e: SuiteCrypto.WrongPassword) {
-                throw JpegException("wrong password")
-            } catch (e: SuiteCrypto.CryptoFailure) {
-                throw JpegException(e.message ?: "corrupted header")
+        val data = try {
+            SuiteCrypto.unpack(payload, flags, extra, password?.takeIf { it.isNotBlank() })
+        } catch (e: SuiteCrypto.WrongPassword) {
+            if (len > 0 && (flags and SuiteCrypto.FLAG_ENCRYPTED) != 0 && password.isNullOrBlank()) {
+                throw JpegException("password required")
             }
-        } else payload
+            throw JpegException("wrong password")
+        } catch (e: SuiteCrypto.CryptoFailure) {
+            throw JpegException(e.message ?: "corrupted header")
+        }
         return Result(type, data)
     }
 

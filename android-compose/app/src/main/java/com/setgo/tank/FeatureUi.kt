@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -78,6 +79,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Lock
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Replace
 import top.yukonga.miuix.kmp.icon.symbol.Show
@@ -395,6 +397,24 @@ internal fun FeatureTextField(
             }
         } else null
     )
+}
+
+/** 一键填入上次成功使用过的密码（保险箱由 Android Keystore 加密保存）。 */
+@Composable
+internal fun FeatureRememberedPasswordChip(
+    onUse: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val saved = remember { runCatching { com.setgo.tank.core.PasswordVault.load(context) }.getOrNull() }
+    if (!saved.isNullOrBlank()) {
+        FeatureMiniAction(
+            text = t("填入上次密码", "填入上次密碼", "Use last password"),
+            icon = MiuixIcons.Symbol.Lock,
+            modifier = modifier,
+            onClick = { onUse(saved) }
+        )
+    }
 }
 
 /** 卡内带小标题的输入区。 */

@@ -67,6 +67,12 @@ val features = listOf(
         avatarRes = R.drawable.avatar_coil
     ),
     FeatureItem(
+        id = "text", title = "文本隐写", tag = "文",
+        subtitle = "零宽字符，把秘密藏进一段话",
+        color = Color(0xFF8E4EC6),
+        avatarRes = R.drawable.avatar_compose
+    ),
+    FeatureItem(
         id = "detect", title = "隐写检测", tag = "检",
         subtitle = "扫描图片是否疑似藏入数据",
         color = Color(0xFFFF375F),

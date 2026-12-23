@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.setgo.tank.BuildConfig
 import com.setgo.tank.FeatureItem
+import com.setgo.tank.FeatureTextField
 import com.setgo.tank.R
 import com.setgo.tank.blendColors
 import com.setgo.tank.features
@@ -65,7 +67,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val HomeGroups = listOf(
     "rac" to listOf("rac", "lsb", "jpeg", "tujia"),
     "视觉欺骗" to listOf("phantom", "prism", "arnold"),
-    "detect" to listOf("detect", "bqb")
+    "detect" to listOf("detect", "text", "bqb")
 )
 
 private fun groupTitle(key: String): String = when (key) {
@@ -90,7 +92,18 @@ fun SuiteHomeScreen(
     active: Boolean,
 ) {
     val colors = MiuixTheme.colorScheme
+    val context = LocalContext.current
     val listState = rememberLazyListState()
+    var query by rememberSaveable { mutableStateOf("") }
+    var favorites by remember { mutableStateOf(HomePrefs.favorites(context)) }
+    var recent by remember { mutableStateOf(HomePrefs.recent(context)) }
+    val openFeature: (FeatureItem) -> Unit = { item ->
+        recent = HomePrefs.noteOpened(context, item.id)
+        onOpenFeature(item)
+    }
+    val toggleFavorite: (FeatureItem) -> Unit = { item ->
+        favorites = HomePrefs.toggleFavorite(context, item.id)
+    }
     val density = LocalDensity.current
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -114,39 +127,148 @@ fun SuiteHomeScreen(
         ) {
             item(key = "hero") { HomeHeroCard() }
 
-            HomeGroups.forEach { (key, ids) ->
-                item(key = "title-$key") {
+            item(key = "search") {
+                FeatureTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = t("搜索功能…", "搜尋功能…", "Search modules…"),
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+
+            val q = query.trim()
+            fun matches(item: FeatureItem): Boolean =
+                q.isEmpty() ||
+                    item.displayTitle().contains(q, ignoreCase = true) ||
+                    item.displaySubtitle().contains(q, ignoreCase = true) ||
+                    item.id.contains(q, ignoreCase = true) ||
+                    item.title.contains(q, ignoreCase = true)
+
+            if (q.isBlank() && favorites.isNotEmpty()) {
+                val favItems = features.filter { it.id in favorites }
+                item(key = "title-fav") {
                     SmallTitle(
-                        text = groupTitle(key),
+                        text = t("收藏", "收藏", "Favorites"),
                         modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
                     )
                 }
-                item(key = "group-$key") {
+                item(key = "group-fav") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 16.dp,
                         insideMargin = PaddingValues(0.dp)
                     ) {
-                        ids.mapNotNull { id -> features.firstOrNull { it.id == id } }
-                            .forEachIndexed { index, item ->
-                                if (index > 0) {
-                                    HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
-                                }
-                                SuiteNavRow(
-                                    title = item.displayTitle(),
-                                    summary = item.displaySubtitle(),
-                                    startAction = {
-                                        Image(
-                                            painter = painterResource(item.avatarRes),
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                        )
-                                    },
-                                    onClick = { onOpenFeature(item) }
+                        favItems.forEachIndexed { index, item ->
+                            if (index > 0) HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
+                            HomeFeatureRow(
+                                item = item,
+                                favorite = true,
+                                onToggleFavorite = { toggleFavorite(item) },
+                                onClick = { openFeature(item) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (q.isBlank() && recent.isNotEmpty()) {
+                val recentItems = recent.mapNotNull { id -> features.firstOrNull { it.id == id } }
+                item(key = "title-recent") {
+                    SmallTitle(
+                        text = t("最近使用", "最近使用", "Recent"),
+                        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
+                    )
+                }
+                item(key = "group-recent") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 16.dp,
+                        insideMargin = PaddingValues(0.dp)
+                    ) {
+                        recentItems.forEachIndexed { index, item ->
+                            if (index > 0) HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
+                            HomeFeatureRow(
+                                item = item,
+                                favorite = item.id in favorites,
+                                onToggleFavorite = { toggleFavorite(item) },
+                                onClick = { openFeature(item) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (q.isNotBlank()) {
+                val results = features.filter { matches(it) }
+                item(key = "title-search") {
+                    SmallTitle(
+                        text = t("搜索结果", "搜尋結果", "Results") + " · ${results.size}",
+                        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
+                    )
+                }
+                if (results.isEmpty()) {
+                    item(key = "search-empty") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 16.dp,
+                            insideMargin = PaddingValues(16.dp)
+                        ) {
+                            Text(
+                                text = t("没有找到相关功能，换个关键词试试", "沒有找到相關功能，換個關鍵字試試", "No matching modules — try another keyword"),
+                                color = colors.onBackgroundVariant,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "group-search") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 16.dp,
+                            insideMargin = PaddingValues(0.dp)
+                        ) {
+                            results.forEachIndexed { index, item ->
+                                if (index > 0) HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
+                                HomeFeatureRow(
+                                    item = item,
+                                    favorite = item.id in favorites,
+                                    onToggleFavorite = { toggleFavorite(item) },
+                                    onClick = { openFeature(item) }
                                 )
                             }
+                        }
+                    }
+                }
+            } else {
+                HomeGroups.forEach { (key, ids) ->
+                    val groupItems = ids.mapNotNull { id -> features.firstOrNull { it.id == id } }
+                        .filter { matches(it) }
+                    if (groupItems.isNotEmpty()) {
+                        item(key = "title-$key") {
+                            SmallTitle(
+                                text = groupTitle(key),
+                                modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
+                            )
+                        }
+                        item(key = "group-$key") {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 16.dp,
+                                insideMargin = PaddingValues(0.dp)
+                            ) {
+                                groupItems.forEachIndexed { index, item ->
+                                    if (index > 0) {
+                                        HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
+                                    }
+                                    HomeFeatureRow(
+                                        item = item,
+                                        favorite = item.id in favorites,
+                                        onToggleFavorite = { toggleFavorite(item) },
+                                        onClick = { openFeature(item) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -169,7 +291,7 @@ fun SuiteHomeScreen(
         // 顶栏：模糊渐变（大标题 + 折叠小标题）
         SuiteGlassTopBar(
             title = t("图隐套件", "圖隱套件", "StegoTank"),
-            subtitle = t("9 个模块 · ", "9 個模組 · ", "9 modules · ") + BuildConfig.VERSION_NAME,
+            subtitle = t("10 个模块 · ", "10 個模組 · ", "10 modules · ") + BuildConfig.VERSION_NAME,
             collapse = collapseState.collapse,
             bandAlpha = collapseState.band,
             backdrop = backdrop,
@@ -195,6 +317,45 @@ fun SuiteHomeScreen(
             },
         )
     }
+}
+
+/** 首页功能行：图标 + 标题副标题 + 收藏星标。 */
+@Composable
+private fun HomeFeatureRow(
+    item: FeatureItem,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onClick: () -> Unit
+) {
+    SuiteNavRow(
+        title = item.displayTitle(),
+        summary = item.displaySubtitle(),
+        startAction = {
+            Image(
+                painter = painterResource(item.avatarRes),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+            )
+        },
+        endActions = {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleFavorite)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (favorite) "★" else "☆",
+                    fontSize = 18.sp,
+                    color = if (favorite) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions
+                )
+            }
+        },
+        onClick = onClick
+    )
 }
 
 /** 首屏横幅：主题色渐变 + 应用标识 */
@@ -243,7 +404,7 @@ private fun HomeHeroCard() {
                         listOf(
                             t("端侧运算", "端側運算", "On-device"),
                             t("无上传", "無上傳", "No upload"),
-                            t("9 个模块", "9 個模組", "9 modules")
+                            t("10 个模块", "10 個模組", "10 modules")
                         ).forEach { label ->
                             Box(
                                 Modifier

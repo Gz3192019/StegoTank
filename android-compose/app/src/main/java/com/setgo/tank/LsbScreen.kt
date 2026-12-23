@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.setgo.tank.core.LsbTank
+import com.setgo.tank.core.PasswordVault
 import com.setgo.tank.core.TuyinImages
 import com.setgo.tank.core.UnifiedHistory
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +82,7 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
     var stegoBmp by remember { mutableStateOf<Bitmap?>(null) }
     var resultBmp by remember { mutableStateOf<Bitmap?>(null) }
     var textMode by remember { mutableStateOf(true) } // true=文本, false=文件
+    var bits1 by remember { mutableStateOf(false) } // true=低 1 位（更隐蔽），false=低 2 位（容量优先）
     var textInput by remember { mutableStateOf("") }
     var fileBytes by remember { mutableStateOf<ByteArray?>(null) }
     var fileName by remember { mutableStateOf("") }
@@ -175,23 +177,31 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
         if (c == null) { status = t("请先选择载体图片", "請先選擇載體圖片", "Pick a carrier image first"); return }
         val data = if (textMode) textInput.toByteArray(Charsets.UTF_8) else fileBytes
         if (data == null || data.isEmpty()) { status = t("请先输入文字或选择文件", "請先輸入文字或選擇檔案", "Enter text or pick a file first"); return }
-        val cap = LsbTank.capacityOf(c.width * c.height)
         val pwd = password
         val encrypted = pwd.isNotBlank()
-        if (LsbTank.encodedSizeOf(data.size, encrypted) > cap) {
-            status = t("内容超出图片容量（可用 ", "內容超出圖片容量（可用 ", "Payload exceeds capacity (") + formatSize(cap) + t("）", "）", ")")
-            return
-        }
         scope.launch {
             status = t("正在嵌入…", "正在嵌入…", "Encoding…")
             try {
                 resultBmp = withContext(Dispatchers.Default) {
-                    LsbTank.encode(c, if (textMode) LsbTank.TYPE_TEXT else LsbTank.TYPE_FILE, data, pwd)
+                    LsbTank.encode(
+                        c,
+                        if (textMode) LsbTank.TYPE_TEXT else LsbTank.TYPE_FILE,
+                        data,
+                        pwd,
+                        if (bits1) 1 else 2
+                    )
                 }
+                PasswordVault.save(context, pwd)
                 UnifiedHistory.add(context, "lsb", "encode", resultBmp)
-                status = if (encrypted) t("嵌入完成（已加密），肉眼几乎看不出差异", "嵌入完成（已加密），肉眼幾乎看不出差異", "Done (encrypted), visually identical")
-                else t("嵌入完成，肉眼几乎看不出差异", "嵌入完成，肉眼幾乎看不出差異", "Done, visually identical")
-            } catch (e: Exception) { status = t("嵌入失败：", "嵌入失敗：", "Failed: ") + e.message }
+                val modeLabel = if (bits1) t("低 1 位", "低 1 位", "1-bit") else t("低 2 位", "低 2 位", "2-bit")
+                status = if (encrypted) t("嵌入完成（已加密 · ", "嵌入完成（已加密 · ", "Done (encrypted · ") + modeLabel + t("），肉眼几乎看不出差异", "），肉眼幾乎看不出差異", "), visually identical")
+                else t("嵌入完成（", "嵌入完成（", "Done (") + modeLabel + t("），肉眼几乎看不出差异", "），肉眼幾乎看不出差異", "), visually identical")
+            } catch (e: Exception) {
+                val m = e.message ?: ""
+                status = if (m.contains("carrier too small")) {
+                    t("内容超出图片容量，请换更大的图、缩短内容或改用低 2 位模式", "內容超出圖片容量，請換更大的圖、縮短內容或改用低 2 位模式", "Payload too large — use a bigger image, shorter content, or 2-bit mode")
+                } else t("嵌入失败：", "嵌入失敗：", "Failed: ") + m
+            }
         }
     }
 
@@ -202,15 +212,17 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
             status = t("正在提取…", "正在提取…", "Decoding…")
             try {
                 val r = withContext(Dispatchers.Default) { LsbTank.decode(s, password.ifBlank { null }) }
+                PasswordVault.save(context, password)
+                val modeLabel = if (r.bitsPerChannel == 1) t("低 1 位", "低 1 位", "1-bit") else t("低 2 位", "低 2 位", "2-bit")
                 extractedType = r.type
                 if (r.type == LsbTank.TYPE_TEXT) {
                     extractedText = String(r.data, Charsets.UTF_8)
                     extractedBytes = null
-                    status = t("提取完成", "提取完成", "Done")
+                    status = t("提取完成 · ", "提取完成 · ", "Done · ") + modeLabel
                 } else {
                     extractedBytes = r.data
                     extractedText = null
-                    status = t("已提取文件：", "已提取檔案：", "Extracted file: ") + formatSize(r.data.size)
+                    status = t("已提取文件：", "已提取檔案：", "Extracted file: ") + formatSize(r.data.size) + " · " + modeLabel
                 }
             } catch (e: Exception) {
                 val m = e.message ?: ""
@@ -224,9 +236,10 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
         }
     }
 
-val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height) } ?: 0
+val bitsPerChannel = if (bits1) 1 else 2
+val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height, bitsPerChannel) } ?: 0
     val payloadBytes = if (textMode) textInput.toByteArray(Charsets.UTF_8) else fileBytes
-    val payloadNeed = payloadBytes?.let { LsbTank.encodedSizeOf(it.size, password.isNotBlank()) } ?: 0
+    val payloadNeed = payloadBytes?.let { LsbTank.encodedSizeOf(it, password.isNotBlank()) } ?: 0
     val overflow = payloadBytes != null && payloadBytes.isNotEmpty() && payloadNeed > plainCap
     val usageFrac = if (payloadBytes != null && payloadBytes.isNotEmpty() && plainCap > 0) {
         (payloadNeed.toFloat() / plainCap).coerceIn(0f, 1f)
@@ -253,7 +266,7 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height) } ?: 0
         FeatureColumn(scrollState = scrollState, topExtra = FeatureUi.ModeBarHeight) {
             FeatureHero(
                 headline = t("藏在像素末位的隐形信封", "藏在像素末位的隱形信封", "An invisible envelope in the lowest bits"),
-                body = t("把文字或文件写进 PNG 通道末 2 位，肉眼几乎看不出差别；可再用密码加密。", "把文字或檔案寫進 PNG 通道末 2 位，肉眼幾乎看不出差別；可再用密碼加密。", "Hide text or files in the low 2 bits of PNG channels, optionally encrypted."),
+                body = t("把文字或文件写进 PNG 通道低位（1/2 bit 可选），可自动压缩并加密，肉眼几乎看不出差别。", "把文字或檔案寫進 PNG 通道低位（1/2 bit 可選），可自動壓縮並加密，肉眼幾乎看不出差別。", "Hide text or files in PNG low bits (1/2-bit), with transparent compression and encryption."),
                 icon = MiuixIcons.Symbol.Image,
                 tint = SuBlue,
                 badges = listOf(
@@ -274,6 +287,25 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height) } ?: 0
                     required = true,
                     onClear = { carrierBmp = null; resultBmp = null; status = "" }
                 )
+
+                FeatureSection(
+                    title = t("嵌入模式", "嵌入模式", "Embedding mode"),
+                    subtitle = t("低 1 位更隐蔽，低 2 位容量翻倍", "低 1 位更隱蔽，低 2 位容量翻倍", "1-bit is stealthier; 2-bit doubles capacity"),
+                    icon = MiuixIcons.Symbol.Image
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        FeatureSegmented(
+                            options = listOf(t("低 2 位 · 容量", "低 2 位 · 容量", "2-bit · Capacity"), t("低 1 位 · 隐蔽", "低 1 位 · 隱蔽", "1-bit · Stealth")),
+                            selected = if (bits1) 1 else 0,
+                            onSelect = { bits1 = it == 1 }
+                        )
+                        Spacer(Modifier.height(7.dp))
+                        Text(
+                            t("低 1 位只在每个通道写 1 bit，痕迹更轻，但可用容量减半；提取时会自动识别两种模式。", "低 1 位只在每個通道寫 1 bit，痕跡更輕，但可用容量減半；提取時會自動識別兩種模式。", "1-bit writes one bit per channel for lighter traces with half the capacity; decoding auto-detects both."),
+                            style = TextStyle(color = SuSub, fontSize = 11.5.sp, lineHeight = 16.sp)
+                        )
+                    }
+                }
 
                 FeatureSection(
                     title = t("嵌入内容", "嵌入內容", "Payload"),
@@ -372,8 +404,9 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height) } ?: 0
                             password = true
                         )
                         Spacer(Modifier.height(8.dp))
+                        FeatureRememberedPasswordChip(onUse = { password = it })
                         Text(
-                            t("写入采用 PBKDF2 + AES-256-GCM；提取时需输入相同密码。", "寫入採用 PBKDF2 + AES-256-GCM；提取時需輸入相同密碼。", "PBKDF2 + AES-256-GCM; enter the same password to decode."),
+                            t("写入采用 PBKDF2 + AES-256-GCM，并自动压缩可压缩内容；提取时需输入相同密码。", "寫入採用 PBKDF2 + AES-256-GCM，並自動壓縮可壓縮內容；提取時需輸入相同密碼。", "PBKDF2 + AES-256-GCM with transparent compression; enter the same password to decode."),
                             style = TextStyle(color = SuSub, fontSize = 11.5.sp, lineHeight = 16.sp)
                         )
                     }
@@ -383,7 +416,7 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height) } ?: 0
                 FeaturePrimaryButton(
                     text = t("生成 LSB 图片", "生成 LSB 圖片", "Generate LSB image"),
                     icon = MiuixIcons.Symbol.Lock,
-                    enabled = carrierBmp != null && payloadBytes != null && payloadBytes.isNotEmpty() && !overflow,
+                    enabled = carrierBmp != null && payloadBytes != null && payloadBytes.isNotEmpty(),
                     loading = status.startsWith("正在"),
                     onClick = { runEncode() }
                 )
@@ -431,6 +464,8 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height) } ?: 0
                             placeholder = t("输入密码…（未加密可留空）", "輸入密碼…（未加密可留空）", "Password… (blank if unencrypted)"),
                             password = true
                         )
+                        Spacer(Modifier.height(8.dp))
+                        FeatureRememberedPasswordChip(onUse = { password = it })
                     }
                 }
 

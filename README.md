@@ -2,7 +2,7 @@
 
 > 把秘密藏进一张图片 —— 图片隐写算法聚合的原生 Android 应用。
 
-StegoTank 是一个把 **LSB 隐写 / JPEG 隐写 / RAC 图隐 / 图夹 Pro / 幻影坦克 / 光棱坦克 / 图片混淆 / 表情包混淆** 等图片隐写与混淆算法整合进一个原生 Android 应用的聚合项目。所有处理均在本地完成，图片不会上传到任何服务器（表情包混淆使用网络公共资源模板除外）。
+StegoTank 是一个把 **LSB 隐写 / JPEG 隐写 / RAC 图隐 / 图夹 Pro / 文本隐写 / 幻影坦克 / 光棱坦克 / 图片混淆 / 表情包混淆** 等图片隐写与混淆算法整合进一个原生 Android 应用的聚合项目。所有处理均在本地完成，图片不会上传到任何服务器（表情包混淆使用网络公共资源模板除外）。
 
 算法与实现致敬以下上游项目：
 
@@ -18,9 +18,10 @@ UI 组件基于 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miu
 
 ## 功能
 
-- **LSB 隐写**：文字或文件藏进 PNG 像素末 2 位，可选 PBKDF2-HMAC-SHA256 + AES-256-GCM 加密
-- **JPEG 隐写**：基于 DCT 系数隐写，支持容量计算与加密
-- **隐写检测**：扫描图片，给出「确定 / 疑似 / 未发现」判断提示；已接入图夹容器结构检测（PNG IDAT / iTXt / GIF STEGDATA）
+- **LSB 隐写**：文字或文件藏进 PNG 像素低位（1/2 bit 可选），自动 GZIP 压缩，可选 PBKDF2-HMAC-SHA256 + AES-256-GCM 加密
+- **JPEG 隐写**：基于 DCT 系数隐写，支持容量计算、透明压缩与加密
+- **隐写检测**：单张 / 批量扫描（最多 10 张），给出「确定 / 疑似 / 未发现」判断与详细指标，支持复制 / 分享报告；已接入图夹容器结构检测（PNG IDAT / iTXt / GIF STEGDATA）
+- **文本隐写**：零宽字符把秘密藏进一段话，支持加密、自动压缩、复制与分享
 - **统一历史**：自动记录各模块嵌入 / 提取 / 混淆记录，点击可回到对应模块并载入缩略图
 - **RAC 图隐**：封面藏秘密图，支持画质容量调节与鲁棒性模拟
 - **图夹 Pro**：与 tujiapro.com 现行格式互通的原生实现，支持 PNG / GIF 多文件打包、可选 AES-256-GCM 密码加密、PNG 水印、自检、分享与历史记录
@@ -33,7 +34,7 @@ UI 组件基于 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miu
 
 - 包名：`com.setgo.tank`
 - 应用名：StegoTank
-- 当前版本：`v1.0.52`（versionCode 128，release + R8；关于页检查更新发现新版本后弹出 miuix 弹窗，展示更新说明并提供 APK 下载与发布页入口）
+- 当前版本：`v1.0.53`（versionCode 129，release + R8；新增文本隐写、LSB 低 1 位模式、透明压缩、密码记忆、批量检测与首页搜索/收藏）
 - 正式版：`v1.0.7`（versionCode 83）
 - 更新日志见 [Releases](https://github.com/Gz3192019/StegoTank/releases)
 

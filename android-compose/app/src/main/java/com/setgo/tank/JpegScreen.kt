@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.setgo.tank.core.JpegTank
+import com.setgo.tank.core.PasswordVault
 import com.setgo.tank.core.TuyinImages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -178,6 +179,7 @@ fun JpegScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                     JpegTank.encode(c, if (textMode) JpegTank.TYPE_TEXT else JpegTank.TYPE_FILE, data, password.ifBlank { null })
                 }
                 jpegBytes = bytes
+                PasswordVault.save(context, password)
                 previewBmp = withContext(Dispatchers.Default) {
                     runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
                 }
@@ -197,6 +199,7 @@ fun JpegScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
             status = t("正在提取…", "正在提取…", "Decoding…")
             try {
                 val r = withContext(Dispatchers.Default) { JpegTank.decode(s, password.ifBlank { null }) }
+                PasswordVault.save(context, password)
                 if (r.type == JpegTank.TYPE_TEXT) {
                     extractedText = String(r.data, Charsets.UTF_8)
                     extractedBytes = null
@@ -319,8 +322,10 @@ SuiteImmersivePage(
                             password = true
                         )
                         Spacer(Modifier.height(8.dp))
+                        FeatureRememberedPasswordChip(onUse = { password = it })
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            t("写入采用 PBKDF2 + AES-256-GCM；提取时需输入相同密码。", "寫入採用 PBKDF2 + AES-256-GCM；提取時需輸入相同密碼。", "PBKDF2 + AES-256-GCM; enter the same password to decode."),
+                            t("写入采用 PBKDF2 + AES-256-GCM，并自动压缩可压缩内容；提取时需输入相同密码。", "寫入採用 PBKDF2 + AES-256-GCM，並自動壓縮可壓縮內容；提取時需輸入相同密碼。", "PBKDF2 + AES-256-GCM with transparent compression; enter the same password to decode."),
                             style = TextStyle(color = SuSub, fontSize = 11.5.sp, lineHeight = 16.sp)
                         )
                     }
@@ -388,6 +393,8 @@ SuiteImmersivePage(
                             placeholder = t("输入密码…（未加密可留空）", "輸入密碼…（未加密可留空）", "Password… (blank if unencrypted)"),
                             password = true
                         )
+                        Spacer(Modifier.height(8.dp))
+                        FeatureRememberedPasswordChip(onUse = { password = it })
                     }
                 }
 

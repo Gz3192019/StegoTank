@@ -1,5 +1,9 @@
 package com.setgo.tank
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,11 +27,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Photos
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Security1
+import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +59,7 @@ import com.setgo.tank.core.TuyinImages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import com.setgo.tank.ui.SuiteImmersivePage
 import com.setgo.tank.ui.LocalSuiteTopInset
 
@@ -73,6 +80,11 @@ fun DetectScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
     var dctResult by remember { mutableStateOf<StegDetect.DctChiResult?>(null) }
     var containerHit by remember { mutableStateOf<TujiaTank.ContainerHit?>(null) }
     var status by remember { mutableStateOf("") }
+    // v1.0.53：批量检测（最多 10 张）+ 报告导出
+    var batchMode by remember { mutableStateOf(false) }
+    var batchBusy by remember { mutableStateOf(false) }
+    var batchItems by remember { mutableStateOf<List<BatchDetectItem>>(emptyList()) }
+    var batchStatus by remember { mutableStateOf("") }
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) scope.launch {
@@ -110,6 +122,40 @@ fun DetectScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                 containerHit = null
             } catch (e: Exception) { status = t("读取图片失败：", "讀取圖片失敗：", "Failed to read image: ") + e.message }
         }
+    }
+
+    val pickBatch = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) scope.launch {
+            batchBusy = true
+            batchStatus = t("正在批量分析…", "正在批量分析…", "Analyzing batch…")
+            try {
+                val list = withContext(Dispatchers.Default) {
+                    uris.mapIndexedNotNull { idx, uri ->
+                        runCatching { analyzeUriForBatch(context, uri, idx) }.getOrNull()
+                    }
+                }
+                batchItems = list
+                batchStatus = if (list.isEmpty()) t("没有可分析的图片", "沒有可分析的圖片", "No readable images")
+                else t("已完成 ", "已完成 ", "Analyzed ") + list.size + t(" 张图片", " 張圖片", " image(s)")
+            } catch (e: Exception) {
+                batchStatus = t("批量分析失败：", "批量分析失敗：", "Batch failed: ") + (e.message ?: "")
+            } finally {
+                batchBusy = false
+            }
+        }
+    }
+
+    fun copyReport(text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("stego_detect_report", text))
+    }
+
+    fun shareReport(text: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, t("分享检测报告", "分享檢測報告", "Share report"))) }
     }
 
     fun formatSize(n: Int): String = when {
@@ -167,6 +213,14 @@ SuiteImmersivePage(
                 badges = listOf(t("LSB 卡方", "LSB 卡方", "LSB chi-square"), t("RAC / 图夹", "RAC / 圖夾", "RAC / Tujia"), t("JPEG DCT", "JPEG DCT", "JPEG DCT"))
             )
 
+            FeatureSegmented(
+                options = listOf(t("单张检测", "單張檢測", "Single image"), t("批量检测", "批量檢測", "Batch")),
+                selected = if (batchMode) 1 else 0,
+                onSelect = { batchMode = it == 1; status = ""; batchStatus = "" }
+            )
+            Spacer(Modifier.height(10.dp))
+
+            if (!batchMode) {
             FeatureStage(
                 label = t("待检测图片", "待檢測圖片", "Image to analyze"),
                 bmp = imgBmp,
@@ -345,6 +399,24 @@ SuiteImmersivePage(
                         }
                     }
                 }
+                val report = buildSingleReport(r, dctResult, hit, isJpeg)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FeatureSecondaryButton(
+                        text = t("复制报告", "複製報告", "Copy report"),
+                        icon = MiuixIcons.Symbol.Document,
+                        onClick = {
+                            copyReport(report)
+                            status = t("检测报告已复制", "檢測報告已複製", "Report copied")
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FeatureSecondaryButton(
+                        text = t("分享报告", "分享報告", "Share report"),
+                        icon = MiuixIcons.Symbol.Share,
+                        onClick = { shareReport(report) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 FeatureSecondaryButton(
                     text = t("重新检测", "重新檢測", "Re-analyze"),
                     icon = MiuixIcons.Symbol.Refresh,
@@ -352,6 +424,68 @@ SuiteImmersivePage(
                     onClick = { runDetect() },
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+            } else {
+                FeatureNote(
+                    text = t("一次最多选择 10 张图片；逐张扫描 LSB / RAC / 图夹 / JPEG DCT，并在本机汇总结果，不上传任何图片。", "一次最多選擇 10 張圖片；逐張掃描 LSB / RAC / 圖夾 / JPEG DCT，並在本機彙總結果，不上傳任何圖片。", "Pick up to 10 images; each is scanned locally for LSB / RAC / Tujia / JPEG DCT and summarized on-device."),
+                    icon = MiuixIcons.Symbol.Photos,
+                    tint = Color(0xFF10B981)
+                )
+                FeaturePrimaryButton(
+                    text = t("选择多张图片", "選擇多張圖片", "Pick multiple images"),
+                    icon = MiuixIcons.Symbol.Photos,
+                    enabled = !batchBusy,
+                    loading = batchBusy,
+                    onClick = { pickBatch.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                )
+                FeatureStatus(batchStatus, loading = batchBusy)
+                if (batchItems.isNotEmpty()) {
+                    val report = buildBatchReport(batchItems)
+                    FeatureSection(
+                        title = t("批量结果", "批量結果", "Batch results"),
+                        subtitle = batchItems.size.toString() + " " + t("张", "張", "images"),
+                        icon = MiuixIcons.Symbol.Security1
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            batchItems.forEachIndexed { idx, item ->
+                                if (idx > 0) Spacer(Modifier.height(10.dp))
+                                val (tag, badgeColor) = detectBadge(item.result, item.dct?.pMax, item.hit)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.name,
+                                            style = TextStyle(color = SuTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = detectTitle(item.result, item.dct?.pMax, item.hit),
+                                            style = TextStyle(color = SuSub, fontSize = 12.sp, lineHeight = 17.sp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    FeatureBadge(tag, if (badgeColor.isLight()) SuTitle else badgeColor, solid = true)
+                                }
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FeatureSecondaryButton(
+                            text = t("复制全部报告", "複製全部報告", "Copy all"),
+                            icon = MiuixIcons.Symbol.Document,
+                            onClick = {
+                                copyReport(report)
+                                batchStatus = t("批量报告已复制", "批量報告已複製", "Batch report copied")
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FeatureSecondaryButton(
+                            text = t("分享报告", "分享報告", "Share"),
+                            icon = MiuixIcons.Symbol.Share,
+                            onClick = { shareReport(report) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
 
             FeatureNote(
@@ -425,4 +559,103 @@ private fun detectBadge(r: StegDetect.Result, dctP: Float? = null, hit: TujiaTan
     1, 2 -> Pair(t("确定", "確定", "Confirmed"), SuDanger)
     3, 4 -> Pair(t("疑似", "疑似", "Suspected"), SuWarn)
     else -> Pair(t("未发现", "未發現", "None"), SuSuccess)
+}
+
+/** 批量检测单条结果 */
+private data class BatchDetectItem(
+    val name: String,
+    val result: StegDetect.Result,
+    val dct: StegDetect.DctChiResult?,
+    val hit: TujiaTank.ContainerHit?,
+    val level: Int
+)
+
+private fun readUriBytes(context: Context, uri: Uri, maxBytes: Int = 12 * 1024 * 1024): ByteArray? {
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val bos = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (bos.size() < maxBytes) {
+                val r = input.read(buf)
+                if (r < 0) break
+                bos.write(buf, 0, r)
+            }
+            bos.toByteArray()
+        }
+    }.getOrNull()
+}
+
+private fun analyzeUriForBatch(context: Context, uri: Uri, index: Int): BatchDetectItem {
+    val bmp = TuyinImages.decodeKeepAlpha(context, uri, 0)
+        ?: throw IllegalStateException("decode failed")
+    val bytes = readUriBytes(context, uri)
+    val lossy = bytes != null && isLossyFormat(bytes)
+    val isJpeg = bytes != null && bytes.size > 3 &&
+        (bytes[0].toInt() and 0xFF) == 0xFF &&
+        (bytes[1].toInt() and 0xFF) == 0xD8 &&
+        (bytes[2].toInt() and 0xFF) == 0xFF
+    val r = StegDetect.analyze(bmp, lossy)
+    val hit = bytes?.let { runCatching { TujiaTank.inspectContainer(it) }.getOrNull() }
+    val dct = if (isJpeg && bytes != null) {
+        runCatching { StegDetect.dctChiSquare(JpegTank.parseCoeffs(bytes, 16384)) }.getOrNull()
+    } else null
+    val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "image_${index + 1}"
+    return BatchDetectItem(name, r, dct, hit, detectLevel(r, dct?.pMax, hit))
+}
+
+private fun reportVerdict(level: Int, hit: TujiaTank.ContainerHit?): String = when (level) {
+    1 -> if (hit != null) "确定 · 图夹容器" else "确定 · LSB 魔数"
+    2 -> "确定 · RAC / 幻影通道"
+    3 -> "疑似 · 低位统计异常"
+    4 -> "疑似 · 弱异常"
+    else -> "未发现明显隐写"
+}
+
+private fun buildSingleReport(
+    r: StegDetect.Result,
+    dct: StegDetect.DctChiResult?,
+    hit: TujiaTank.ContainerHit?,
+    isJpeg: Boolean
+): String {
+    val level = detectLevel(r, dct?.pMax, hit)
+    return buildString {
+        appendLine("图隐套件 · 隐写检测报告")
+        appendLine("结论：${reportVerdict(level, hit)}")
+        if (hit != null) appendLine("图夹容器：${hit.detail}")
+        appendLine("LSB bit0 相同率：${String.format("%.1f%%", r.lsbMatchRatio * 100f)}")
+        appendLine("LSB bit1 相同率：${String.format("%.1f%%", r.lsbMatchRatio1 * 100f)}")
+        if (r.lsbSampleLow) appendLine("LSB 卡方：样本不足")
+        else appendLine("LSB 卡方 R/G/B：${String.format("%.1f%% / %.1f%% / %.1f%%", r.chiPR * 100f, r.chiPG * 100f, r.chiPB * 100f)}")
+        appendLine("分通道 bit0：R ${String.format("%.1f%%", r.chRatioR * 100f)} / G ${String.format("%.1f%%", r.chRatioG * 100f)} / B ${String.format("%.1f%%", r.chRatioB * 100f)}")
+        appendLine("Alpha 半透明率：${String.format("%.1f%%", r.alphaTransRatio * 100f)}")
+        appendLine("灰度像素：${String.format("%.1f%%", r.grayRatio * 100f)}")
+        if (r.hasMagic) {
+            appendLine("LSB 魔数：命中，载荷 ${r.payloadBytes ?: 0} B，${if (r.encrypted == true) "已加密" else "未加密"}")
+        }
+        if (r.racStrong) appendLine("RAC 分块调制：命中")
+        if (r.highContrast) appendLine("高对比直方图：疑似光棱双显")
+        if (isJpeg) {
+            if (dct == null || dct.sampleLow) appendLine("JPEG DCT：样本不足")
+            else appendLine("JPEG DCT 卡方：${String.format("%.1f%%", dct.pMax * 100f)}，零系数 ${String.format("%.1f%%", dct.zeroRatio * 100f)}")
+        }
+        appendLine("说明：启发式统计结果，仅供判断提示，不保证 100% 准确。")
+    }
+}
+
+private fun buildBatchReport(items: List<BatchDetectItem>): String = buildString {
+    appendLine("图隐套件 · 批量隐写检测报告（${items.size} 张）")
+    items.forEachIndexed { idx, item ->
+        appendLine()
+        appendLine("${idx + 1}. ${item.name}")
+        appendLine("   结论：${reportVerdict(item.level, item.hit)}")
+        if (item.hit != null) appendLine("   图夹：${item.hit.detail}")
+        val chi = if (item.result.lsbSampleLow) "样本不足"
+        else String.format("%.0f%% / %.0f%% / %.0f%%", item.result.chiPR * 100f, item.result.chiPG * 100f, item.result.chiPB * 100f)
+        appendLine("   LSB 卡方：$chi，bit0 相同率 ${String.format("%.1f%%", item.result.lsbMatchRatio * 100f)}")
+        if (item.result.racStrong) appendLine("   RAC 分块调制：命中")
+        val dct = item.dct
+        if (dct != null && !dct.sampleLow) appendLine("   JPEG DCT：${String.format("%.0f%%", dct.pMax * 100f)}")
+    }
+    appendLine()
+    appendLine("说明：启发式统计结果，仅供判断提示，不保证 100% 准确。")
 }

@@ -54,6 +54,7 @@ internal fun FeatureItem.displayTitle(): String = when (id) {
     "arnold" -> t("图片混淆", "圖片混淆", "Image Scramble")
     "lsb" -> t("LSB 隐写", "LSB 隱寫", "LSB Stegano")
     "jpeg" -> t("JPEG 隐写", "JPEG 隱寫", "JPEG Stegano")
+    "text" -> t("文本隐写", "文字隱寫", "Text Stegano")
     "detect" -> t("隐写检测", "隱寫檢測", "Stego Detect")
     "bqb" -> t("表情包混淆", "表情包混淆", "Sticker Obfuscator")
     "tujia" -> t("图夹 Pro", "圖夾 Pro", "Folder Pro")
@@ -68,6 +69,7 @@ internal fun FeatureItem.displaySubtitle(): String = when (id) {
     "arnold" -> t("Arnold 置乱，图像像素级打乱", "Arnold 置亂，圖像像素級打亂", "Arnold cat-map pixel shuffling")
     "lsb" -> t("把文字或文件藏进像素末位", "把文字或檔案藏進像素末位", "Hide text or files in pixel LSBs")
     "jpeg" -> t("JSteg · 藏进 JPEG 的 DCT 系数，抗再压缩", "JSteg · 藏進 JPEG 的 DCT 係數，抗再壓縮", "JSteg · hide in JPEG DCT coefficients")
+    "text" -> t("零宽字符藏秘密，可加密与压缩", "零寬字元藏秘密，可加密與壓縮", "Hide secrets in zero-width characters")
     "detect" -> t("扫描图片是否疑似藏入数据", "掃描圖片是否疑似藏入資料", "Scan if an image hides data")
     "bqb" -> t("云端水印：上传合成封面，输入水印还原", "雲端浮水印：上傳合成封面，輸入水印還原", "Cloud watermark: upload cover, reveal by code")
     "tujia" -> t("多个文件打包藏进一张图片", "多個檔案打包藏進一張圖片", "Pack multiple files into one image")
@@ -103,6 +105,7 @@ internal fun SuiteNavRow(
     summary: String? = null,
     startAction: (@Composable () -> Unit)? = null,
     showArrow: Boolean = true,
+    endActions: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ) {
     BasicComponent(
@@ -110,7 +113,9 @@ internal fun SuiteNavRow(
         summary = summary,
         startAction = startAction,
         endActions = {
-            if (showArrow) {
+            if (endActions != null) {
+                endActions()
+            } else if (showArrow) {
                 Icon(
                     painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
                     contentDescription = null,

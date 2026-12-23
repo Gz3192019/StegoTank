@@ -39,6 +39,7 @@ fun FeatureScreen(
         "arnold" -> ArnoldScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath)
         "lsb" -> LsbScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath)
         "jpeg" -> JpegScreen(onBack = onBack, onOpenHistory = onOpenHistory)
+        "text" -> TextScreen(onBack = onBack)
         "detect" -> DetectScreen(onBack = onBack, onOpenHistory = onOpenHistory)
         "bqb" -> BqbScreen(onBack = onBack, loadPath = loadPath, onOpenChat = onOpenChat, onOpenHistory = onOpenHistory)
         "tujia" -> TujiaScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath)

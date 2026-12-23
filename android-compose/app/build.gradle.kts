@@ -22,8 +22,10 @@ android {
         // 120 / v1.0.44：新增默认纯白主题并设为新默认；选图卡加号改为 miuix 图标；
         // 关于页参考 HyperCeiler 重做（Hero / 本机设备 / 项目链接 / 开源致谢）；设置与历史箭头统一 miuix 图标。
         // 121 / v1.0.45：miuix 升级 0.9.5-rc06；修复纯白主题下幽灵按钮 / 禁用主按钮 / 选图卡面对比度不足。
-        versionCode = 128
-        versionName = "v1.0.52"
+        // 129 / v1.0.53：LSB 低 1 位模式 + 透明 GZIP 压缩；密码保险箱一键带入；新增零宽文本隐写；
+        // 隐写检测支持批量扫描与报告复制/分享；首页增加搜索、收藏与最近使用。
+        versionCode = 129
+        versionName = "v1.0.53"
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -78,6 +80,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 kotlin {
@@ -101,4 +107,6 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.google.zxing:core:3.5.3")
+
+    testImplementation("junit:junit:4.13.2")
 }

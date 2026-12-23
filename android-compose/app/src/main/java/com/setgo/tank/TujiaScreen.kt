@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.setgo.tank.core.PasswordVault
 import com.setgo.tank.core.TujiaTank
 import com.setgo.tank.core.UnifiedHistory
 import com.setgo.tank.ui.LocalSuiteTopInset
@@ -323,6 +324,7 @@ fun TujiaScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: St
                 resultPath = out.second.path
                 resultUri = out.second.uri
                 out.third?.let { UnifiedHistory.add(context, "tujia", "encode", it) }
+                PasswordVault.save(context, pw)
                 embedStatus = t("生成成功（已自检），已保存到 ", "生成成功（已自檢），已儲存到 ", "Done & verified, saved to ") + out.second.path
                 embedIsError = false
             } catch (e: Exception) {
@@ -352,6 +354,7 @@ fun TujiaScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: St
             try {
                 val files = withContext(Dispatchers.IO) { TujiaTank.extract(bytes, pw) }
                 extracted = files
+                PasswordVault.save(context, pw)
                 UnifiedHistory.add(context, "tujia", "extract", bmpForHistory)
                 extractStatus = t("提取成功，共 ", "提取成功，共 ", "Extracted ") + files.size + t(" 个文件", " 個檔案", " file(s)")
                 extractIsError = false
@@ -633,6 +636,8 @@ private fun TujiaEmbedPanel(
                 placeholder = t("解压密码…（留空 = 动态混淆）", "解壓密碼…（留空 = 動態混淆）", "Password… (blank = obfuscate)"),
                 password = true
             )
+            Spacer(Modifier.height(8.dp))
+            FeatureRememberedPasswordChip(onUse = { onPassword(it); onPassword2(it) })
             if (password.isNotEmpty()) {
                 Spacer(Modifier.height(9.dp))
                 FeatureTextField(
@@ -750,6 +755,8 @@ private fun TujiaExtractPanel(
                 placeholder = t("输入密码…（无密码图夹留空）", "輸入密碼…（無密碼圖夾留空）", "Password… (blank if none)"),
                 password = true
             )
+            Spacer(Modifier.height(8.dp))
+            FeatureRememberedPasswordChip(onUse = onPassword)
             Spacer(Modifier.height(10.dp))
             FeatureNote(
                 text = t("优先支持当前图夹 PRO 图夹；旧版 DYNAMIC 动态混淆格式暂不兼容。", "優先支援目前圖夾 PRO 圖夾；舊版 DYNAMIC 動態混淆格式暫不相容。", "Supports current Tujia PRO images; legacy DYNAMIC format is not supported."),
