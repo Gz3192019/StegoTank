@@ -1,6 +1,11 @@
 package com.setgo.tank
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,6 +111,41 @@ internal fun FeatureModeBar(tabs: List<String>, selected: Int, onSelect: (Int) -
         modifier = Modifier.padding(start = FeatureUi.ScreenH, end = FeatureUi.ScreenH, top = 4.dp, bottom = 10.dp),
         height = 46.dp
     )
+}
+
+/**
+ * 嵌入 / 提取双模式切换时的统一行为：切换后自动回到页面顶部。
+ * 之前两个模式共用一个滚动位置，在「嵌入」滑到底再切「提取」会直接落在提取页的半腰或页尾，
+ * 像进了另一个软件；现在切换即回顶，两个模式都从 Hero 开始读。
+ */
+@Composable
+internal fun rememberFeatureModeScrollReset(mode: Any, scrollState: androidx.compose.foundation.ScrollState) {
+    var last by remember { mutableStateOf(mode) }
+    LaunchedEffect(mode) {
+        if (last != mode) {
+            last = mode
+            scrollState.scrollTo(0)
+        }
+    }
+}
+
+/**
+ * 嵌入 / 提取面板的统一切换过渡：淡入淡出，不做高度插值（避免两套内容高度差把整页顶得跳一下）。
+ */
+@Composable
+internal fun FeatureModeContent(
+    mode: Any,
+    modifier: Modifier = Modifier,
+    content: @Composable (Any) -> Unit
+) {
+    AnimatedContent(
+        targetState = mode,
+        modifier = modifier.fillMaxWidth(),
+        transitionSpec = {
+            (fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(120))).using(null)
+        },
+        label = "feature-mode-content"
+    ) { m -> content(m) }
 }
 
 /** 功能页统一滚动容器：让出大标题 + 可选吸顶模式条，底部留出悬浮导航栏空间。 */

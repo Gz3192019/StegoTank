@@ -143,6 +143,9 @@ fun TujiaScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: St
     var webWorking by remember { mutableStateOf(false) }
     var webStatus by remember { mutableStateOf("") }
 
+    // 打包 / 解包切换后回到页首
+    rememberFeatureModeScrollReset(mode, scrollState)
+
     // 从历史记录载入缩略图作为封面
     LaunchedEffect(loadPath) {
         val p = loadPath ?: return@LaunchedEffect
@@ -483,22 +486,33 @@ SuiteImmersivePage(
             FeatureModeBar(
                 tabs = listOf(t("打包隐藏", "打包隱藏", "Embed"), t("解包提取", "解包提取", "Extract")),
                 selected = if (mode) 0 else 1,
-                onSelect = { mode = it == 0 }
+                onSelect = { next ->
+                    val embed = next == 0
+                    if (embed != mode) {
+                        mode = embed
+                        embedStatus = ""
+                        extractStatus = ""
+                        webStatus = ""
+                    }
+                }
             )
         }
     ) {
         FeatureColumn(scrollState = scrollState, topExtra = FeatureUi.ModeBarHeight) {
-            FeatureHero(
-                headline = if (mode) t("把任意文件塞进一张图里", "把任意檔案塞進一張圖裡", "Pack any files into one image")
-                else t("从一张图里解包所有隐藏文件", "從一張圖裡解包所有隱藏檔案", "Unpack every hidden file from an image"),
-                body = if (mode) t("多文件打包，可选 AES-256-GCM 加密，再无损嵌进 PNG / GIF 封面；全程本地处理并自动自检。", "多檔案打包，可選 AES-256-GCM 加密，再無損嵌進 PNG / GIF 封面；全程本地處理並自動自檢。", "Bundle files, optionally AES-256-GCM encrypt, embed into PNG/GIF, verified locally.")
-                else t("输入密码即可还原打包文件，支持逐个保存、分享与文本预览；全程本地完成。", "輸入密碼即可還原打包檔案，支援逐個儲存、分享與文字預覽；全程本地完成。", "Restore packed files with a password; save, share or preview text locally."),
-                icon = MiuixIcons.Symbol.Folder,
-                tint = Color(0xFF0EA5E9),
-                badges = listOf(t("多文件打包", "多檔案打包", "Multi-file"), t("AES-256-GCM", "AES-256-GCM", "AES-256-GCM"), t("自动自检", "自動自檢", "Self-verified"))
-            )
+            FeatureModeContent(mode = mode) { modeNow ->
+                val embed = modeNow as Boolean
+                FeatureHero(
+                    headline = if (embed) t("把任意文件塞进一张图里", "把任意檔案塞進一張圖裡", "Pack any files into one image")
+                    else t("从一张图里解包所有隐藏文件", "從一張圖裡解包所有隱藏檔案", "Unpack every hidden file from an image"),
+                    body = if (embed) t("多文件打包，可选 AES-256-GCM 加密，再无损嵌进 PNG / GIF 封面；全程本地处理并自动自检。", "多檔案打包，可選 AES-256-GCM 加密，再無損嵌進 PNG / GIF 封面；全程本地處理並自動自檢。", "Bundle files, optionally AES-256-GCM encrypt, embed into PNG/GIF, verified locally.")
+                    else t("输入密码即可还原打包文件，支持逐个保存、分享与文本预览；全程本地完成。", "輸入密碼即可還原打包檔案，支援逐個儲存、分享與文字預覽；全程本地完成。", "Restore packed files with a password; save, share or preview text locally."),
+                    icon = MiuixIcons.Symbol.Folder,
+                    tint = SuBlue,
+                    badges = if (embed) listOf(t("多文件打包", "多檔案打包", "Multi-file"), t("AES-256-GCM", "AES-256-GCM", "AES-256-GCM"), t("自动自检", "自動自檢", "Self-verified"))
+                    else listOf(t("逐个保存", "逐個儲存", "Save one by one"), t("文本预览", "文字預覽", "Text preview"), t("本地解包", "本地解包", "On-device"))
+                )
 
-            if (mode) {
+            if (embed) {
                 TujiaEmbedPanel(
                     coverBmp = coverBmp,
                     coverName = coverName,
@@ -583,6 +597,7 @@ SuiteImmersivePage(
                     }
                 )
             }
+            }
         }
     }
 }
@@ -614,7 +629,7 @@ private fun TujiaEmbedPanel(
     onEmbed: () -> Unit,
     onShareResult: () -> Unit
 ) {
-    val tint = Color(0xFF0EA5E9)
+    val tint = SuBlue
     FeatureStage(
         label = t("封面图片", "封面圖片", "Cover image"),
         bmp = coverBmp,
@@ -809,7 +824,7 @@ private fun TujiaExtractPanel(
     onSaveAll: () -> Unit,
     onCopyText: (String) -> Unit
 ) {
-    val tint = Color(0xFF0EA5E9)
+    val tint = SuBlue
     FeatureStage(
         label = t("图夹图片", "圖夾圖片", "Tujia image"),
         bmp = stegoBmp,
@@ -904,12 +919,12 @@ private fun TujiaExtractPanel(
 
     if (files.isNotEmpty()) {
         val totalSize = files.sumOf { it.data.size.toLong() }
-        FeatureSection(
+        FeatureResultCard(
             title = t("提取结果", "提取結果", "Extracted files"),
+            bmp = null,
             subtitle = "${files.size} ${t("个文件", "個檔案", "files")} · ${formatBytes(totalSize)}",
-            icon = MiuixIcons.Symbol.Folder
+            badge = t("已完成", "已完成", "Done")
         ) {
-            Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -998,7 +1013,6 @@ private fun TujiaExtractPanel(
                 }
             }
         }
-    }
 }
 
 private const val MAX_IMAGE_READ = 128L * 1024 * 1024

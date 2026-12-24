@@ -4,6 +4,31 @@
 
 ---
 
+## v1.0.56（测试版 · 2026-12-24）
+
+优化：
+- 嵌入 / 提取统一成一整套体验：页首文案和徽标跟随当前模式，提取页不再继续讲怎么藏
+- 切换模式改淡入淡出，并自动回到页面顶部、清掉上一模式留下的提示
+- LSB、JPEG、RAC、文本隐写的上传卡与说明条统一用主题主色，去掉各页硬编码的紫 / 靛蓝 / 青蓝
+- 提取结果改用和嵌入结果同款结果卡：标题、徽标、主操作、重置一应俱全，不再嵌入是小卡片、提取是整条红按钮
+- 嵌入主按钮图标统一为 MagicClone，与提取的 Extract 对称
+
+修改：
+- 版本号递增到 v1.0.56（versionCode 132）
+
+---
+
+Optimizations:
+- Unified the Encode / Decode experience across LSB, JPEG, RAC, Text and Tujia pages: hero copy and badges now follow the active mode
+- Mode switches cross-fade, scroll back to the top and clear stale status from the other mode
+- Upload stages and notes on these pages now follow the theme primary color instead of hard-coded purple / indigo / cyan
+- Decode results now use the same result card as encode results (title, badge, primary action, reset)
+
+Changed:
+- Version bumped to v1.0.56 (versionCode 132)
+
+---
+
 ## v1.0.55（测试版 · 2026-12-24）
 
 优化：

@@ -178,6 +178,9 @@ fun RacScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
     var extractResultBmp by remember { mutableStateOf<Bitmap?>(null) }
     var customInput by remember { mutableStateOf("") }
 
+    // 嵌入 / 提取切换后回到页首
+    rememberFeatureModeScrollReset(mode, scrollState)
+
     // 历史记录跳转加载：把历史缩略图作为封面图载入（可继续嵌入）
     LaunchedEffect(loadPath) {
         val p = loadPath
@@ -475,19 +478,19 @@ SuiteImmersivePage(
             FeatureModeBar(
                 tabs = listOf(t("嵌入", "嵌入", "Embed"), t("提取", "提取", "Extract")),
                 selected = if (mode) 0 else 1,
-                onSelect = { mode = it == 0 }
+                onSelect = { next ->
+                    val embed = next == 0
+                    if (embed != mode) {
+                        mode = embed
+                        embedStatus = ""
+                        extractStatus = ""
+                        simStatus = ""
+                    }
+                }
             )
         }
     ) {
         FeatureColumn(scrollState = scrollState, topExtra = FeatureUi.ModeBarHeight) {
-            FeatureHero(
-                headline = t("把秘密图织进封面的纹理", "把祕密圖織進封面的紋理", "Weave a secret image into the cover texture"),
-                body = t("8×8 分块 DCT 调制加空间标尺：缩放、JPEG 重压缩后仍有机会完整恢复，并可当场模拟验证。", "8×8 分塊 DCT 調製加空間標尺：縮放、JPEG 重壓縮後仍有機會完整恢復，並可當場模擬驗證。", "8×8 block DCT modulation with a spatial ruler; survives scaling and JPEG recompression."),
-                icon = MiuixIcons.Symbol.Layers,
-                tint = Color(0xFF6366F1),
-                badges = listOf(t("8×8 分块", "8×8 分塊", "8×8 blocks"), t("标尺自恢复", "標尺自恢復", "Ruler recovery"), t("通道模拟", "通道模擬", "Channel sim"))
-            )
-
             val capacity = remember(coverData, tier, showCustom, ppb, repeat, nsym) {
                 val cover = coverData
                 if (cover != null) {
@@ -500,7 +503,26 @@ SuiteImmersivePage(
                     TuyinCore.capacityBytes(cover.width, cover.height, o)
                 } else 0
             }
-            if (mode) {
+            FeatureModeContent(mode = mode) { modeNow ->
+                val embed = modeNow as Boolean
+                if (embed) {
+                    FeatureHero(
+                        headline = t("把秘密图织进封面的纹理", "把祕密圖織進封面的紋理", "Weave a secret image into the cover texture"),
+                        body = t("8×8 分块 DCT 调制加空间标尺：缩放、JPEG 重压缩后仍有机会完整恢复，并可当场模拟验证。", "8×8 分塊 DCT 調製加空間標尺：縮放、JPEG 重壓縮後仍有機會完整恢復，並可當場模擬驗證。", "8×8 block DCT modulation with a spatial ruler; survives scaling and JPEG recompression."),
+                        icon = MiuixIcons.Symbol.Layers,
+                        tint = SuBlue,
+                        badges = listOf(t("8×8 分块", "8×8 分塊", "8×8 blocks"), t("标尺自恢复", "標尺自恢復", "Ruler recovery"), t("通道模拟", "通道模擬", "Channel sim"))
+                    )
+                } else {
+                    FeatureHero(
+                        headline = t("从一张带纹理的图里取回秘密图", "從一張帶紋理的圖裡取回祕密圖", "Recover the secret image from a textured cover"),
+                        body = t("选一张 RAC 隐写图，自动检测空间标尺并按原尺寸恢复；被缩放或重压缩过也可以手动填原图宽高。", "選一張 RAC 隱寫圖，自動偵測空間標尺並按原尺寸恢復；被縮放或重壓縮過也可以手動填原圖寬高。", "Pick a RAC stego image; the ruler restores the original size automatically, or fill width/height manually."),
+                        icon = MiuixIcons.Symbol.Extract,
+                        tint = SuBlue,
+                        badges = listOf(t("标尺自检测", "標尺自檢測", "Ruler detect"), t("抗缩放压缩", "抗縮放壓縮", "Robust"), t("端侧运算", "端側運算", "On-device"))
+                    )
+                }
+            if (embed) {
                 RacEmbedPanel(
                     coverUri = coverUri, coverBmp = coverBmp,
                     secretUri = secretUri, secretBmp = secretBmp,
@@ -558,6 +580,7 @@ SuiteImmersivePage(
                     onSaveExtracted = { requestSave(extractResultBmp, "tuyin-extracted") { ok -> extractStatus = if (ok) t("已保存到相册", "已保存到相冊", "Saved to gallery") else t("保存失败", "保存失敗", "Save failed") } },
                     onResetExtract = { resetExtract() }
                 )
+            }
             }
         }
     }
@@ -646,7 +669,7 @@ private fun RacEmbedPanel(
     onSimulate: () -> Unit, onSaveSim: () -> Unit
 ) {
     val context = LocalContext.current
-    val tint = Color(0xFF6366F1)
+    val tint = SuBlue
     FeatureDualPicker(
         title = t("选择封面与秘密图", "選擇封面與祕密圖", "Pick cover & secret"),
         subtitle = t("封面承载，秘密图被隐藏", "封面承載，祕密圖被隱藏", "Cover carries the hidden secret"),
@@ -906,7 +929,7 @@ private fun RacExtractPanel(
         placeholderTitle = t("选择要解密的 RAC 隐写图", "選擇要解密的 RAC 隱寫圖", "Choose a RAC stego image"),
         placeholderHint = t("支持原图，或经过缩放 / JPEG 重压缩后的图片", "支援原圖，或經過縮放 / JPEG 重壓縮後的圖片", "Original or scaled / JPEG-recompressed"),
         onPick = onPickStego,
-        accent = Color(0xFF6366F1),
+        accent = SuBlue,
         required = true,
         onClear = onResetExtract
     )

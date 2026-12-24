@@ -28,12 +28,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Extract
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Lock
+import top.yukonga.miuix.kmp.icon.symbol.MagicClone
 import top.yukonga.miuix.kmp.icon.symbol.Reset
 import top.yukonga.miuix.kmp.icon.symbol.Save
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -82,6 +84,8 @@ fun JpegScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
     var fileName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
+    // 嵌入 / 提取切换后回到页首
+    rememberFeatureModeScrollReset(mode, scrollState)
     var jpegBytes by remember { mutableStateOf<ByteArray?>(null) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
     var stegoFile by remember { mutableStateOf<ByteArray?>(null) }
@@ -235,31 +239,47 @@ SuiteImmersivePage(
             FeatureModeBar(
                 tabs = listOf(t("嵌入", "嵌入", "Encode"), t("提取", "提取", "Decode")),
                 selected = if (mode) 1 else 0,
-                onSelect = { mode = it == 1 }
+                onSelect = { next -> if (next != (if (mode) 1 else 0)) { mode = next == 1; status = "" } }
             )
         },
     ) {
         FeatureColumn(scrollState = scrollState, topExtra = FeatureUi.ModeBarHeight) {
-            FeatureHero(
-                headline = t("写进 JPEG 频域的暗线", "寫進 JPEG 頻域的暗線", "A hidden thread in JPEG frequency"),
-                body = t("把文字或文件藏进 DCT 系数末位，重新着色也不易丢失；输出仍是标准 JPEG。", "把文字或檔案藏進 DCT 係數末位，重新著色也不易遺失；輸出仍是標準 JPEG。", "Payload lives in LSBs of DCT coefficients; output stays a standard JPEG."),
-                icon = MiuixIcons.Symbol.Image,
-                tint = Color(0xFF6C5CE7),
-                badges = listOf(
-                    t("DCT 系数", "DCT 係數", "DCT coefficients"),
-                    t("抗再压缩", "抗再壓縮", "Recompress-resistant"),
-                    t("JPEG 输出", "JPEG 輸出", "JPEG output")
-                )
-            )
+            FeatureModeContent(mode = mode) { modeNow ->
+                val embed = !(modeNow as Boolean)
+                if (embed) {
+                    FeatureHero(
+                        headline = t("写进 JPEG 频域的暗线", "寫進 JPEG 頻域的暗線", "A hidden thread in JPEG frequency"),
+                        body = t("把文字或文件藏进 DCT 系数末位，重新着色也不易丢失；输出仍是标准 JPEG。", "把文字或檔案藏進 DCT 係數末位，重新著色也不易遺失；輸出仍是標準 JPEG。", "Payload lives in LSBs of DCT coefficients; output stays a standard JPEG."),
+                        icon = MiuixIcons.Symbol.Image,
+                        tint = SuBlue,
+                        badges = listOf(
+                            t("DCT 系数", "DCT 係數", "DCT coefficients"),
+                            t("抗再压缩", "抗再壓縮", "Recompress-resistant"),
+                            t("JPEG 输出", "JPEG 輸出", "JPEG output")
+                        )
+                    )
+                } else {
+                    FeatureHero(
+                        headline = t("从 JPEG 频域里找回暗线", "從 JPEG 頻域裡找回暗線", "Recover the hidden thread from JPEG frequency"),
+                        body = t("选一张本工具生成的 JSteg JPEG，用生成时的密码解出文字或文件。", "選一張本工具產生的 JSteg JPEG，用產生時的密碼解出文字或檔案。", "Pick a JSteg JPEG made by this tool and decode it with the same password."),
+                        icon = MiuixIcons.Symbol.Image,
+                        tint = SuBlue,
+                        badges = listOf(
+                            t("只认本工具输出", "只認本工具輸出", "This tool only"),
+                            t("可选密码", "可選密碼", "Password"),
+                            t("端侧运算", "端側運算", "On-device")
+                        )
+                    )
+                }
 
-            if (!mode) {
+            if (embed) {
                 FeatureStage(
                     label = t("载体图片", "載體圖片", "Carrier image"),
                     bmp = carrierBmp,
                     placeholderTitle = t("选择一张照片作为载体", "選擇一張照片作為載體", "Choose a carrier photo"),
                     placeholderHint = if (carrierCap > 0) t("当前可嵌入约 ", "目前可嵌入約 ", "About ") + formatSize(carrierCap) else t("会先计算 DCT 容量，再决定能否嵌入", "會先計算 DCT 容量，再決定能否嵌入", "DCT capacity is calculated after picking"),
                     onPick = { pickCarrier.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    accent = Color(0xFF6C5CE7),
+                    accent = SuBlue,
                     required = true,
                     onClear = { carrierBmp = null; jpegBytes = null; previewBmp = null; status = "" }
                 )
@@ -334,7 +354,7 @@ SuiteImmersivePage(
                 FeatureStatus(status, loading = status.startsWith("正在"))
                 FeaturePrimaryButton(
                     text = t("生成 JPEG 隐写图", "生成 JPEG 隱寫圖", "Generate JPEG"),
-                    icon = MiuixIcons.Symbol.Lock,
+                    icon = MiuixIcons.Symbol.MagicClone,
                     enabled = carrierBmp != null,
                     loading = status.startsWith("正在"),
                     onClick = { runEncode() }
@@ -375,7 +395,7 @@ SuiteImmersivePage(
                     placeholderTitle = t("选择本工具生成的 JPEG", "選擇本工具生成的 JPEG", "Choose a JSteg JPEG"),
                     placeholderHint = t("必须是本工具生成的 JSteg 文件，普通 JPEG 无法提取", "必須是本工具生成的 JSteg 檔案，普通 JPEG 無法提取", "Must be made by this tool; ordinary JPEGs cannot be decoded"),
                     onPick = { pickJpeg.launch(arrayOf("image/jpeg", "image/jpg")) },
-                    accent = Color(0xFF6C5CE7),
+                    accent = SuBlue,
                     required = true,
                     onClear = { stegoFile = null; stegoName = ""; stegoPreview = null; extractedText = null; extractedBytes = null; status = "" }
                 )
@@ -413,32 +433,52 @@ SuiteImmersivePage(
                 )
 
                 if (extractedText != null) {
-                    FeatureSection(
+                    val textValue = extractedText.orEmpty()
+                    FeatureResultCard(
                         title = t("提取结果", "提取結果", "Decoded result"),
-                        subtitle = t("文本", "文字", "Text"),
-                        icon = MiuixIcons.Symbol.Document
+                        bmp = null,
+                        subtitle = t("文本 · ", "文字 · ", "Text · ") + textValue.length + t(" 字", " 字", " chars"),
+                        badge = t("已完成", "已完成", "Done")
                     ) {
-                        Column(Modifier.padding(14.dp)) {
-                            FeatureOutputText(extractedText ?: "")
-                        }
+                        FeatureOutputText(textValue)
+                        Spacer(Modifier.height(8.dp))
+                        FeatureResultActions(
+                            primaryText = t("复制文字", "複製文字", "Copy text"),
+                            primaryIcon = MiuixIcons.Symbol.Copy,
+                            onPrimary = {
+                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("tuyin_jpeg_text", textValue))
+                                status = t("已复制文字", "已複製文字", "Text copied")
+                            },
+                            secondary = listOf(
+                                Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
+                                    stegoFile = null; stegoName = ""; stegoPreview = null; extractedText = null; extractedBytes = null; status = ""
+                                }
+                            )
+                        )
                     }
                 }
                 if (extractedBytes != null) {
-                    FeatureSection(
+                    val bytes = extractedBytes!!
+                    FeatureResultCard(
                         title = t("提取的文件", "提取的檔案", "Decoded file"),
-                        subtitle = formatSize(extractedBytes!!.size),
-                        icon = MiuixIcons.Symbol.Folder
+                        bmp = null,
+                        subtitle = formatSize(bytes.size),
+                        badge = t("已完成", "已完成", "Done")
                     ) {
-                        Column(Modifier.padding(14.dp)) {
-                            FeaturePrimaryButton(
-                                text = t("保存文件", "儲存檔案", "Save file"),
-                                icon = MiuixIcons.Symbol.Save,
-                                onClick = { saveFileLauncher.launch("tuyin_extract.bin") }
+                        FeatureResultActions(
+                            primaryText = t("保存文件", "儲存檔案", "Save file"),
+                            primaryIcon = MiuixIcons.Symbol.Save,
+                            onPrimary = { saveFileLauncher.launch("tuyin_extract.bin") },
+                            secondary = listOf(
+                                Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
+                                    stegoFile = null; stegoName = ""; stegoPreview = null; extractedText = null; extractedBytes = null; status = ""
+                                }
                             )
-                        }
+                        )
                     }
                 }
-                if (stegoFile != null || extractedText != null || extractedBytes != null) {
+                if (stegoFile != null && extractedText == null && extractedBytes == null) {
                     FeatureSecondaryButton(
                         text = t("重置", "重置", "Reset"),
                         icon = MiuixIcons.Symbol.Reset,
@@ -447,6 +487,7 @@ SuiteImmersivePage(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
             }
         }
     }

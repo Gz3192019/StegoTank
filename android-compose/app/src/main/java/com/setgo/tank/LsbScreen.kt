@@ -35,6 +35,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Extract
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Lock
+import top.yukonga.miuix.kmp.icon.symbol.MagicClone
 import top.yukonga.miuix.kmp.icon.symbol.Reset
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Save
@@ -96,6 +97,9 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
     var traceBmp by remember { mutableStateOf<Bitmap?>(null) }
     var traceRatio by remember { mutableStateOf(0f) }
     var traceLoading by remember { mutableStateOf(false) }
+
+    // 嵌入 / 提取切换后回到页首（两模式共用滚动位置会从另一模式的半腰着陆）
+    rememberFeatureModeScrollReset(mode, scrollState)
 
     // 历史记录跳转加载：把历史缩略图作为载体图载入（可继续嵌入）
     LaunchedEffect(loadPath) {
@@ -266,24 +270,40 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height, bitsPe
             FeatureModeBar(
                 tabs = listOf(t("嵌入", "嵌入", "Encode"), t("提取", "提取", "Decode")),
                 selected = if (mode) 1 else 0,
-                onSelect = { mode = it == 1 }
+                onSelect = { next -> if (next != (if (mode) 1 else 0)) { mode = next == 1; status = "" } }
             )
         },
     ) {
         FeatureColumn(scrollState = scrollState, topExtra = FeatureUi.ModeBarHeight) {
-            FeatureHero(
-                headline = t("藏在像素末位的隐形信封", "藏在像素末位的隱形信封", "An invisible envelope in the lowest bits"),
-                body = t("把文字或文件写进 PNG 通道低位（1/2 bit 可选），可自动压缩并加密，肉眼几乎看不出差别。", "把文字或檔案寫進 PNG 通道低位（1/2 bit 可選），可自動壓縮並加密，肉眼幾乎看不出差別。", "Hide text or files in PNG low bits (1/2-bit), with transparent compression and encryption."),
-                icon = MiuixIcons.Symbol.Image,
-                tint = SuBlue,
-                badges = listOf(
-                    t("PNG 无损", "PNG 無損", "PNG lossless"),
-                    if (password.isNotBlank()) t("AES-256-GCM", "AES-256-GCM", "AES-256-GCM") else t("可选加密", "可選加密", "Optional encryption"),
-                    t("端侧运算", "端側運算", "On-device")
-                )
-            )
+            FeatureModeContent(mode = mode) { modeNow ->
+                val embed = !(modeNow as Boolean)
+                if (embed) {
+                    FeatureHero(
+                        headline = t("藏在像素末位的隐形信封", "藏在像素末位的隱形信封", "An invisible envelope in the lowest bits"),
+                        body = t("把文字或文件写进 PNG 通道低位（1/2 bit 可选），可自动压缩并加密，肉眼几乎看不出差别。", "把文字或檔案寫進 PNG 通道低位（1/2 bit 可選），可自動壓縮並加密，肉眼幾乎看不出差別。", "Hide text or files in PNG low bits (1/2-bit), with transparent compression and encryption."),
+                        icon = MiuixIcons.Symbol.Image,
+                        tint = SuBlue,
+                        badges = listOf(
+                            t("PNG 无损", "PNG 無損", "PNG lossless"),
+                            t("低 1/2 位可选", "低 1/2 位可選", "1/2-bit"),
+                            t("端侧运算", "端側運算", "On-device")
+                        )
+                    )
+                } else {
+                    FeatureHero(
+                        headline = t("从像素末位取回那封信", "從像素末位取回那封信", "Take the letter back out of the lowest bits"),
+                        body = t("选一张本工具生成的 PNG，自动识别 1 / 2 bit 与加密标记，文字或文件原样取回。", "選一張本工具產生的 PNG，自動識別 1 / 2 bit 與加密標記，文字或檔案原樣取回。", "Pick a PNG made by this tool; bit depth and encryption are auto-detected."),
+                        icon = MiuixIcons.Symbol.Image,
+                        tint = SuBlue,
+                        badges = listOf(
+                            t("自动识别位深", "自動識別位深", "Auto bit depth"),
+                            t("可选密码", "可選密碼", "Password"),
+                            t("端侧运算", "端側運算", "On-device")
+                        )
+                    )
+                }
 
-            if (!mode) {
+            if (embed) {
                 FeatureStage(
                     label = t("载体图片", "載體圖片", "Carrier image"),
                     bmp = carrierBmp,
@@ -422,7 +442,7 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height, bitsPe
                 FeatureStatus(status, loading = status.startsWith("正在"))
                 FeaturePrimaryButton(
                     text = t("生成 LSB 图片", "生成 LSB 圖片", "Generate LSB image"),
-                    icon = MiuixIcons.Symbol.Lock,
+                    icon = MiuixIcons.Symbol.MagicClone,
                     enabled = carrierBmp != null && payloadBytes != null && payloadBytes.isNotEmpty(),
                     loading = status.startsWith("正在"),
                     onClick = { runEncode() }
@@ -516,48 +536,52 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height, bitsPe
                 )
 
                 if (extractedText != null) {
-                    FeatureSection(
+                    val textValue = extractedText.orEmpty()
+                    FeatureResultCard(
                         title = t("提取结果", "提取結果", "Decoded result"),
-                        subtitle = t("文本", "文字", "Text"),
-                        icon = MiuixIcons.Symbol.Document
+                        bmp = null,
+                        subtitle = t("文本 · ", "文字 · ", "Text · ") + textValue.length + t(" 字", " 字", " chars"),
+                        badge = t("已完成", "已完成", "Done")
                     ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    t("提取的文字", "提取的文字", "Decoded text"),
-                                    style = TextStyle(color = SuTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                FeatureMiniAction(
-                                    text = t("复制", "複製", "Copy"),
-                                    icon = MiuixIcons.Symbol.Copy
-                                ) {
-                                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("tuyin_lsb_text", extractedText.orEmpty()))
-                                    status = t("已复制文字", "已複製文字", "Text copied")
+                        FeatureOutputText(textValue)
+                        Spacer(Modifier.height(8.dp))
+                        FeatureResultActions(
+                            primaryText = t("复制文字", "複製文字", "Copy text"),
+                            primaryIcon = MiuixIcons.Symbol.Copy,
+                            onPrimary = {
+                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("tuyin_lsb_text", textValue))
+                                status = t("已复制文字", "已複製文字", "Text copied")
+                            },
+                            secondary = listOf(
+                                Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
+                                    stegoBmp = null; extractedText = null; extractedBytes = null; status = ""
                                 }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            FeatureOutputText(extractedText ?: "")
-                        }
+                            )
+                        )
                     }
                 }
                 if (extractedBytes != null) {
-                    FeatureSection(
+                    val bytes = extractedBytes!!
+                    FeatureResultCard(
                         title = t("提取的文件", "提取的檔案", "Decoded file"),
-                        subtitle = formatSize(extractedBytes!!.size),
-                        icon = MiuixIcons.Symbol.Folder
+                        bmp = null,
+                        subtitle = formatSize(bytes.size),
+                        badge = t("已完成", "已完成", "Done")
                     ) {
-                        Column(Modifier.padding(14.dp)) {
-                            FeaturePrimaryButton(
-                                text = t("保存文件", "儲存檔案", "Save file"),
-                                icon = MiuixIcons.Symbol.Save,
-                                onClick = { saveFileLauncher.launch("tuyin_extract.bin") }
+                        FeatureResultActions(
+                            primaryText = t("保存文件", "儲存檔案", "Save file"),
+                            primaryIcon = MiuixIcons.Symbol.Save,
+                            onPrimary = { saveFileLauncher.launch("tuyin_extract.bin") },
+                            secondary = listOf(
+                                Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
+                                    stegoBmp = null; extractedText = null; extractedBytes = null; status = ""
+                                }
                             )
-                        }
+                        )
                     }
                 }
-                if (stegoBmp != null || extractedText != null || extractedBytes != null) {
+                if (stegoBmp != null && extractedText == null && extractedBytes == null) {
                     FeatureSecondaryButton(
                         text = t("重置", "重置", "Reset"),
                         icon = MiuixIcons.Symbol.Reset,
@@ -566,6 +590,7 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height, bitsPe
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
             }
         }
     }

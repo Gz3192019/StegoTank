@@ -35,6 +35,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Extract
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Lock
+import top.yukonga.miuix.kmp.icon.symbol.MagicClone
 import top.yukonga.miuix.kmp.icon.symbol.Reset
 import top.yukonga.miuix.kmp.icon.symbol.Share
 
@@ -53,6 +54,8 @@ fun TextScreen(onBack: () -> Unit) {
     var extracted by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
+    // 嵌入 / 提取切换后回到页首
+    rememberFeatureModeScrollReset(mode, scrollState)
 
     fun copy(text: String, label: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -76,24 +79,40 @@ fun TextScreen(onBack: () -> Unit) {
             FeatureModeBar(
                 tabs = listOf(t("嵌入", "嵌入", "Encode"), t("提取", "提取", "Decode")),
                 selected = if (mode) 1 else 0,
-                onSelect = { mode = it == 1; status = ""; error = false }
+                onSelect = { next -> if (next != (if (mode) 1 else 0)) { mode = next == 1; status = ""; error = false } }
             )
         },
     ) {
         FeatureColumn(scrollState = scrollState, topExtra = FeatureUi.ModeBarHeight) {
-            FeatureHero(
-                headline = t("藏在一段话里的零宽字符", "藏在一段話裡的零寬字元", "Zero-width secrets inside plain text"),
-                body = t("把秘密写成不可见字符附在普通文字后面；支持密码加密和自动压缩，复制后依然是一段正常文字。", "把秘密寫成不可見字元附在普通文字後面；支援密碼加密和自動壓縮，複製後依然是一段正常文字。", "Append invisible zero-width characters to ordinary text, optionally encrypted and compressed."),
-                icon = MiuixIcons.Symbol.Document,
-                tint = Color(0xFF8E4EC6),
-                badges = listOf(
-                    t("零宽字符", "零寬字元", "Zero-width"),
-                    t("无痕", "無痕", "Invisible"),
-                    t("端侧运算", "端側運算", "On-device")
-                )
-            )
+            FeatureModeContent(mode = mode) { modeNow ->
+                val embed = !(modeNow as Boolean)
+                if (embed) {
+                    FeatureHero(
+                        headline = t("藏在一段话里的零宽字符", "藏在一段話裡的零寬字元", "Zero-width secrets inside plain text"),
+                        body = t("把秘密写成不可见字符附在普通文字后面；支持密码加密和自动压缩，复制后依然是一段正常文字。", "把秘密寫成不可見字元附在普通文字後面；支援密碼加密和自動壓縮，複製後依然是一段正常文字。", "Append invisible zero-width characters to ordinary text, optionally encrypted and compressed."),
+                        icon = MiuixIcons.Symbol.Document,
+                        tint = SuBlue,
+                        badges = listOf(
+                            t("零宽字符", "零寬字元", "Zero-width"),
+                            t("无痕", "無痕", "Invisible"),
+                            t("端侧运算", "端側運算", "On-device")
+                        )
+                    )
+                } else {
+                    FeatureHero(
+                        headline = t("把藏在句尾的秘密取出来", "把藏在句尾的秘密取出來", "Pull the secret out of the trailing characters"),
+                        body = t("粘贴收到的完整文本，自动识别零宽载荷，加密内容输入原密码即可还原。", "貼上收到的完整文字，自動識別零寬載荷，加密內容輸入原密碼即可還原。", "Paste the full text; zero-width payload is detected and decrypted with the same password."),
+                        icon = MiuixIcons.Symbol.Document,
+                        tint = SuBlue,
+                        badges = listOf(
+                            t("粘贴即识别", "貼上即識別", "Paste & detect"),
+                            t("可选密码", "可選密碼", "Password"),
+                            t("端侧运算", "端側運算", "On-device")
+                        )
+                    )
+                }
 
-            if (!mode) {
+            if (embed) {
                 FeatureSection(
                     title = t("表面文字", "表面文字", "Cover text"),
                     subtitle = t("会被正常阅读的内容", "會被正常閱讀的內容", "What the reader sees"),
@@ -151,7 +170,7 @@ fun TextScreen(onBack: () -> Unit) {
                 FeatureStatus(status, error = error && status.isNotBlank())
                 FeaturePrimaryButton(
                     text = t("生成隐写文本", "生成隱寫文字", "Generate hidden text"),
-                    icon = MiuixIcons.Symbol.Lock,
+                    icon = MiuixIcons.Symbol.MagicClone,
                     enabled = secretText.isNotBlank(),
                     onClick = {
                         try {
@@ -167,37 +186,26 @@ fun TextScreen(onBack: () -> Unit) {
                 )
 
                 if (output.isNotBlank()) {
-                    FeatureSection(
+                    FeatureResultCard(
                         title = t("隐写结果", "隱寫結果", "Result"),
+                        bmp = null,
                         subtitle = t("尾巴上的不可见字符就是载荷", "尾巴上的不可見字元就是載荷", "Invisible trailing chars carry the payload"),
-                        icon = MiuixIcons.Symbol.Document
+                        badge = t("已完成", "已完成", "Done")
                     ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    t("可发送文本", "可傳送文字", "Ready to send"),
-                                    style = TextStyle(color = SuTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                FeatureMiniAction(text = t("复制", "複製", "Copy"), icon = MiuixIcons.Symbol.Copy) {
-                                    copy(output, t("已复制隐写文本", "已複製隱寫文字", "Hidden text copied"))
+                        FeatureOutputText(output)
+                        Spacer(Modifier.height(8.dp))
+                        FeatureResultActions(
+                            primaryText = t("复制隐写文本", "複製隱寫文字", "Copy hidden text"),
+                            primaryIcon = MiuixIcons.Symbol.Copy,
+                            onPrimary = { copy(output, t("已复制隐写文本", "已複製隱寫文字", "Hidden text copied")) },
+                            onShare = { share(output) },
+                            secondary = listOf(
+                                Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
+                                    output = ""; coverText = ""; secretText = ""; status = ""; error = false
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                FeatureMiniAction(text = t("分享", "分享", "Share"), icon = MiuixIcons.Symbol.Share) {
-                                    share(output)
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            FeatureOutputText(output)
-                        }
+                            )
+                        )
                     }
-                    FeatureSecondaryButton(
-                        text = t("重置", "重置", "Reset"),
-                        icon = MiuixIcons.Symbol.Reset,
-                        danger = true,
-                        onClick = { output = ""; coverText = ""; secretText = ""; status = ""; error = false },
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             } else {
                 FeatureSection(
@@ -264,34 +272,29 @@ fun TextScreen(onBack: () -> Unit) {
                 )
 
                 if (extracted != null) {
-                    FeatureSection(
+                    val secretValue = extracted.orEmpty()
+                    FeatureResultCard(
                         title = t("提取结果", "提取結果", "Secret"),
-                        subtitle = t("文本", "文字", "Text"),
-                        icon = MiuixIcons.Symbol.Document
+                        bmp = null,
+                        subtitle = t("文本 · ", "文字 · ", "Text · ") + secretValue.length + t(" 字", " 字", " chars"),
+                        badge = t("已完成", "已完成", "Done")
                     ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    t("隐藏的秘密", "隱藏的秘密", "Hidden secret"),
-                                    style = TextStyle(color = SuTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                FeatureMiniAction(text = t("复制", "複製", "Copy"), icon = MiuixIcons.Symbol.Copy) {
-                                    copy(extracted.orEmpty(), t("已复制提取内容", "已複製提取內容", "Extracted text copied"))
+                        FeatureOutputText(secretValue)
+                        Spacer(Modifier.height(8.dp))
+                        FeatureResultActions(
+                            primaryText = t("复制提取内容", "複製提取內容", "Copy extracted text"),
+                            primaryIcon = MiuixIcons.Symbol.Copy,
+                            onPrimary = { copy(secretValue, t("已复制提取内容", "已複製提取內容", "Extracted text copied")) },
+                            onShare = { share(secretValue) },
+                            secondary = listOf(
+                                Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
+                                    hiddenText = ""; password = ""; extracted = null; status = ""; error = false
                                 }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            FeatureOutputText(extracted.orEmpty())
-                        }
+                            )
+                        )
                     }
-                    FeatureSecondaryButton(
-                        text = t("重置", "重置", "Reset"),
-                        icon = MiuixIcons.Symbol.Reset,
-                        danger = true,
-                        onClick = { hiddenText = ""; password = ""; extracted = null; status = ""; error = false },
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
+            }
             }
 
             FeatureNote(
