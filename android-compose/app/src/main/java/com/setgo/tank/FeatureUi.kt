@@ -82,6 +82,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Lock
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Replace
+import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -162,12 +163,11 @@ internal fun FeatureHero(
     tint: Color = SuBlue,
     badges: List<String> = emptyList()
 ) {
-    val base = tint.takeIf { !it.isLight() } ?: MiuixTheme.colorScheme.primary
-    val onTint = if (base.isLight()) SuTitle else Color.White
+    // 统一跟随全局主题色：所有二级页的 Hero 与分段/按钮同色系，换主题时整页一起变
+    val base = MiuixTheme.colorScheme.primary
+    val onTint = MiuixTheme.colorScheme.onPrimary
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, SuTitle.copy(alpha = 0.05f), RoundedCornerShape(FeatureUi.CardRadius)),
+        modifier = Modifier.fillMaxWidth(),
         cornerRadius = FeatureUi.CardRadius,
         insideMargin = PaddingValues(0.dp),
         colors = CardColors(MiuixTheme.colorScheme.surface, MiuixTheme.colorScheme.onSurface)
@@ -285,9 +285,7 @@ internal fun FeatureSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FeatureSectionHeader(title, subtitle, icon)
         Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, SuTitle.copy(alpha = 0.055f), RoundedCornerShape(FeatureUi.SectionRadius)),
+            modifier = Modifier.fillMaxWidth(),
             cornerRadius = FeatureUi.SectionRadius,
             insideMargin = PaddingValues(0.dp),
             colors = CardColors(MiuixTheme.colorScheme.surface, MiuixTheme.colorScheme.onSurface)
@@ -406,13 +404,18 @@ internal fun FeatureRememberedPasswordChip(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val saved = remember { runCatching { com.setgo.tank.core.PasswordVault.load(context) }.getOrNull() }
-    if (!saved.isNullOrBlank()) {
+    var saved by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        saved = if (com.setgo.tank.core.PasswordVault.isEnabled(context))
+            runCatching { com.setgo.tank.core.PasswordVault.load(context) }.getOrNull() else null
+    }
+    val savedPwd = saved
+    if (!savedPwd.isNullOrBlank()) {
         FeatureMiniAction(
             text = t("填入上次密码", "填入上次密碼", "Use last password"),
             icon = MiuixIcons.Symbol.Lock,
             modifier = modifier,
-            onClick = { onUse(saved) }
+            onClick = { onUse(savedPwd) }
         )
     }
 }
@@ -1143,9 +1146,7 @@ internal fun FeatureResultCard(
 ) {
     val shape = RoundedCornerShape(FeatureUi.SectionRadius)
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, SuTitle.copy(alpha = 0.06f), shape),
+        modifier = Modifier.fillMaxWidth(),
         cornerRadius = FeatureUi.SectionRadius,
         insideMargin = PaddingValues(14.dp),
         colors = CardColors(MiuixTheme.colorScheme.surface, MiuixTheme.colorScheme.onSurface)
@@ -1192,17 +1193,22 @@ internal fun FeatureResultActions(
     primaryIcon: VariableSymbol?,
     onPrimary: () -> Unit,
     secondary: List<Triple<String, VariableSymbol?, () -> Unit>>,
-    primaryEnabled: Boolean = true
+    primaryEnabled: Boolean = true,
+    onShare: (() -> Unit)? = null
 ) {
     FeaturePrimaryButton(text = primaryText, icon = primaryIcon, enabled = primaryEnabled, onClick = onPrimary)
-    if (secondary.isNotEmpty()) {
+    val items = if (onShare != null) {
+        listOf(Triple(t("分享", "分享", "Share"), MiuixIcons.Symbol.Share, onShare)) + secondary
+    } else secondary
+    if (items.isNotEmpty()) {
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            secondary.forEachIndexed { i, (label, icon, action) ->
+            items.forEach { (label, icon, action) ->
                 FeatureSecondaryButton(
                     text = label,
                     icon = icon,
-                    danger = i == secondary.lastIndex && secondary.size > 1,
+                    danger = label.contains("重置") || label.contains("清空") || label.contains("删除") ||
+                        label.contains("重設") || label.contains("刪除") || label.contains("Reset", ignoreCase = true),
                     onClick = action,
                     modifier = Modifier.weight(1f)
                 )
@@ -1222,7 +1228,7 @@ internal fun FeatureMetricCard(
 ) {
     val c = if (tint.isLight()) SuTitle else tint
     Card(
-        modifier = modifier.border(1.dp, SuTitle.copy(alpha = 0.05f), RoundedCornerShape(16.dp)),
+        modifier = modifier,
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(horizontal = 13.dp, vertical = 11.dp),
         colors = CardColors(MiuixTheme.colorScheme.surface, MiuixTheme.colorScheme.onSurface)

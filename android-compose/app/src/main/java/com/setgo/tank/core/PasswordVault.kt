@@ -18,13 +18,23 @@ import javax.crypto.spec.GCMParameterSpec
 object PasswordVault {
     private const val PREFS = "suite_password_vault"
     private const val KEY_LAST = "last_password"
+    private const val KEY_ENABLED = "remember_enabled"
     private const val ALIAS = "suite_password_vault_key"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
 
+    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
+
+    @Synchronized
+    fun setEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        if (!enabled) clear(context)
+    }
+
     @Synchronized
     fun save(context: Context, password: String?) {
+        if (!isEnabled(context)) return
         val pwd = password?.trim().orEmpty()
         if (pwd.isEmpty()) return
         runCatching {
@@ -41,6 +51,7 @@ object PasswordVault {
 
     @Synchronized
     fun load(context: Context): String? {
+        if (!isEnabled(context)) return null
         val raw = prefs(context).getString(KEY_LAST, null) ?: return null
         return runCatching {
             val blob = Base64.decode(raw, Base64.NO_WRAP)

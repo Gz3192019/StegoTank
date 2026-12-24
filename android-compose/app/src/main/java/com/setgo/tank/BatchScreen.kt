@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close3
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Folder
@@ -64,6 +65,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Lock
 import top.yukonga.miuix.kmp.icon.symbol.MagicClone
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Save
+import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.ByteArrayOutputStream
@@ -621,7 +623,7 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
             if (running) {
                 FeatureSecondaryButton(
                     text = t("取消队列", "取消佇列", "Cancel queue"),
-                    icon = MiuixIcons.Symbol.Delete,
+                    icon = MiuixIcons.Symbol.Close3,
                     danger = true,
                     onClick = { queueJob?.cancel() },
                     modifier = Modifier.fillMaxWidth()
@@ -642,6 +644,16 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                         enabled = !saving,
                         loading = saving,
                         onClick = { saveAll() }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FeatureSecondaryButton(
+                        text = t("分享全部结果（无需先存相册）", "分享全部結果（無需先存相冊）", "Share all results"),
+                        icon = MiuixIcons.Symbol.Share,
+                        enabled = !saving,
+                        onClick = {
+                            com.setgo.tank.core.ShareImage.sharePaths(context, tasks.mapNotNull { it.outPath })
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }

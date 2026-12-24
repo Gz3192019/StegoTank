@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,15 +67,17 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 功能分组（id 对应 MainActivity.features） */
 private val HomeGroups = listOf(
-    "rac" to listOf("rac", "lsb", "jpeg", "tujia", "batch"),
+    "rac" to listOf("rac", "lsb", "jpeg", "tujia"),
     "视觉欺骗" to listOf("phantom", "prism", "arnold"),
-    "detect" to listOf("detect", "text", "bqb")
+    "textbqb" to listOf("text", "bqb"),
+    "detect" to listOf("detect", "batch")
 )
 
 private fun groupTitle(key: String): String = when (key) {
     "rac" -> t("图像隐写", "圖像隱寫", "Image steganography")
-    "视觉欺骗" -> t("视觉欺骗", "視覺欺騙", "Optical illusion")
-    else -> t("检测与云端", "檢測與雲端", "Detect & cloud")
+    "视觉欺骗" -> t("混淆与视觉欺骗", "混淆與視覺欺騙", "Scramble & optical illusion")
+    "textbqb" -> t("文本与表情包", "文字與表情包", "Text & stickers")
+    else -> t("检测与批量", "檢測與批次", "Detect & batch")
 }
 
 /**
@@ -172,7 +176,7 @@ fun SuiteHomeScreen(
             }
 
             if (q.isBlank() && recent.isNotEmpty()) {
-                val recentItems = recent.mapNotNull { id -> features.firstOrNull { it.id == id } }
+                val recentItems = recent.take(6).mapNotNull { id -> features.firstOrNull { it.id == id } }
                 item(key = "title-recent") {
                     SmallTitle(
                         text = t("最近使用", "最近使用", "Recent"),
@@ -180,19 +184,28 @@ fun SuiteHomeScreen(
                     )
                 }
                 item(key = "group-recent") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 16.dp,
-                        insideMargin = PaddingValues(0.dp)
-                    ) {
-                        recentItems.forEachIndexed { index, item ->
-                            if (index > 0) HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
-                            HomeFeatureRow(
-                                item = item,
-                                favorite = item.id in favorites,
-                                onToggleFavorite = { toggleFavorite(item) },
-                                onClick = { openFeature(item) }
-                            )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(recentItems, key = { it.id }) { item ->
+                            Card(
+                                cornerRadius = 14.dp,
+                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.clickable { openFeature(item) }
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Image(
+                                        painter = painterResource(item.avatarRes),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp))
+                                    )
+                                    Spacer(Modifier.size(8.dp))
+                                    Text(
+                                        text = item.displayTitle(),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.onSurface
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -291,7 +304,7 @@ fun SuiteHomeScreen(
         // 顶栏：模糊渐变（大标题 + 折叠小标题）
         SuiteGlassTopBar(
             title = t("图隐套件", "圖隱套件", "StegoTank"),
-            subtitle = t("11 个模块 · ", "11 個模組 · ", "11 modules · ") + BuildConfig.VERSION_NAME,
+            subtitle = t("${features.size} 个模块 · ", "${features.size} 個模組 · ", "${features.size} modules · ") + BuildConfig.VERSION_NAME,
             collapse = collapseState.collapse,
             bandAlpha = collapseState.band,
             backdrop = backdrop,
@@ -392,9 +405,9 @@ private fun HomeHeroCard() {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = t(
-                            "把一张图，藏进另一张图",
-                            "把一張圖，藏進另一張圖",
-                            "Hide one image inside another"
+                            "本地隐写 · 加密压缩 · 一键直达常用工具",
+                            "本地隱寫 · 加密壓縮 · 一鍵直達常用工具",
+                            "On-device steganography, encryption and tools"
                         ),
                         fontSize = 13.sp,
                         color = onPrimary.copy(alpha = 0.85f)
@@ -404,7 +417,7 @@ private fun HomeHeroCard() {
                         listOf(
                             t("端侧运算", "端側運算", "On-device"),
                             t("无上传", "無上傳", "No upload"),
-                            t("11 个模块", "11 個模組", "11 modules")
+                            t("${features.size} 个模块", "${features.size} 個模組", "${features.size} modules")
                         ).forEach { label ->
                             Box(
                                 Modifier

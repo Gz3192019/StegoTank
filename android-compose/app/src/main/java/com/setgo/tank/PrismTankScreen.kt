@@ -375,6 +375,7 @@ SuiteImmersivePage(
                                 primaryText = t("保存原图", "保存原圖", "Save original"),
                                 primaryIcon = MiuixIcons.Symbol.Save,
                                 onPrimary = { requestSave(resultBmp, "prism_tank.png") },
+                                onShare = { com.setgo.tank.core.ShareImage.shareBitmap(context, resultBmp, "prism_tank.png") },
                                 secondary = listOf(
                                     Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
                                         resultBmp = null; previewBmp = null; frontBmp = null; backBmp = null; status = ""
@@ -458,6 +459,7 @@ SuiteImmersivePage(
                             primaryText = t("保存到相册", "保存到相冊", "Save to gallery"),
                             primaryIcon = MiuixIcons.Symbol.Save,
                             onPrimary = { requestSave(resultBmp, "prism_reveal.png") },
+                            onShare = { com.setgo.tank.core.ShareImage.shareBitmap(context, resultBmp, "prism_reveal.png") },
                             secondary = listOf(
                                 Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
                                     resultBmp = null; stegoBmp = null; status = ""

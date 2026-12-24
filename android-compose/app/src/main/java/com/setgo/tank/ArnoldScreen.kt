@@ -316,6 +316,11 @@ SuiteImmersivePage(
                         primaryText = t("保存到相册（PNG 无损）", "保存到相冊（PNG 無損）", "Save lossless PNG"),
                         primaryIcon = MiuixIcons.Symbol.Save,
                         onPrimary = { requestSave(currentBmp, saveName()) },
+                        onShare = {
+                            com.setgo.tank.core.ShareImage.shareBitmap(context, currentBmp, saveName()) { ok ->
+                                if (ok) status = t("已调起系统分享（发送时请勾选原图）", "已調起系統分享（傳送時請勾選原圖）", "Shared — choose Original when sending")
+                            }
+                        },
                         secondary = listOf(
                             Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
                                 currentBmp = null; originalBmp = null; scrambles = 0; restores = 0; status = ""

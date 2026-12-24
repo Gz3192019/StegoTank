@@ -36,6 +36,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Lock
 import top.yukonga.miuix.kmp.icon.symbol.Reset
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Save
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.verticalScroll
@@ -91,6 +92,10 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
     var extractedText by remember { mutableStateOf<String?>(null) }
     var extractedBytes by remember { mutableStateOf<ByteArray?>(null) }
     var extractedType by remember { mutableIntStateOf(LsbTank.TYPE_TEXT) }
+    var traceMode by remember { mutableStateOf(false) }
+    var traceBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var traceRatio by remember { mutableStateOf(0f) }
+    var traceLoading by remember { mutableStateOf(false) }
 
     // 历史记录跳转加载：把历史缩略图作为载体图载入（可继续嵌入）
     LaunchedEffect(loadPath) {
@@ -192,6 +197,8 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
                     )
                 }
                 PasswordVault.save(context, pwd)
+                traceMode = false
+                traceBmp = null
                 UnifiedHistory.add(context, "lsb", "encode", resultBmp)
                 val modeLabel = if (bits1) t("低 1 位", "低 1 位", "1-bit") else t("低 2 位", "低 2 位", "2-bit")
                 status = if (encrypted) t("嵌入完成（已加密 · ", "嵌入完成（已加密 · ", "Done (encrypted · ") + modeLabel + t("），肉眼几乎看不出差异", "），肉眼幾乎看不出差異", "), visually identical")
@@ -423,18 +430,48 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height, bitsPe
 
                 if (resultBmp != null) {
                     FeatureResultCard(
-                        title = t("嵌入结果", "嵌入結果", "Result"),
-                        bmp = resultBmp,
-                        subtitle = t("无损 PNG · 可直接分享", "無損 PNG · 可直接分享", "Lossless PNG · ready to share"),
+                        title = if (traceMode) t("像素痕迹放大", "像素痕跡放大", "Pixel trace map") else t("嵌入结果", "嵌入結果", "Result"),
+                        bmp = if (traceMode && traceBmp != null) traceBmp else resultBmp,
+                        subtitle = if (traceMode && traceBmp != null)
+                            t("深色=未变 · 青/黄/红=差值 1/2/3 · 改动像素 ", "深色=未變 · 青/黃/紅=差值 1/2/3 · 改動像素 ", "Dark=unchanged · cyan/amber/red=diff 1/2/3 · changed ") + "%.2f%%".format(traceRatio * 100f)
+                        else t("无损 PNG · 可直接分享", "無損 PNG · 可直接分享", "Lossless PNG · ready to share"),
                         badge = t("已完成", "已完成", "Done")
                     ) {
+                        FeatureSecondaryButton(
+                            text = when {
+                                traceLoading -> t("正在生成痕迹图…", "正在生成痕跡圖…", "Rendering trace…")
+                                traceMode -> t("返回隐写图", "返回隱寫圖", "Back to stego image")
+                                else -> t("放大查看像素痕迹", "放大查看像素痕跡", "Zoom pixel differences")
+                            },
+                            icon = MiuixIcons.Symbol.Search,
+                            enabled = !traceLoading,
+                            onClick = {
+                                if (traceMode) { traceMode = false; return@FeatureSecondaryButton }
+                                if (traceBmp != null) { traceMode = true; return@FeatureSecondaryButton }
+                                traceLoading = true
+                                scope.launch {
+                                    val (tb, ratio) = withContext(Dispatchers.Default) {
+                                        com.setgo.tank.core.LsbDiff.renderTrace(carrierBmp, resultBmp)
+                                    }
+                                    traceLoading = false
+                                    if (tb != null) {
+                                        traceBmp = tb
+                                        traceRatio = ratio
+                                        traceMode = true
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
                         FeatureResultActions(
                             primaryText = t("保存到相册", "保存到相冊", "Save to gallery"),
                             primaryIcon = MiuixIcons.Symbol.Save,
-                            onPrimary = { requestSave(resultBmp, "lsb_embed.png") },
+                            onPrimary = { requestSave(if (traceMode && traceBmp != null) traceBmp else resultBmp, if (traceMode) "lsb_trace.png" else "lsb_embed.png") },
+                            onShare = { com.setgo.tank.core.ShareImage.shareBitmap(context, if (traceMode && traceBmp != null) traceBmp else resultBmp, if (traceMode) "lsb_trace.png" else "lsb_embed.png") },
                             secondary = listOf(
                                 Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
-                                    resultBmp = null; carrierBmp = null; textInput = ""; fileBytes = null; fileName = ""; status = ""
+                                    resultBmp = null; carrierBmp = null; textInput = ""; fileBytes = null; fileName = ""; status = ""; traceMode = false; traceBmp = null
                                 }
                             )
                         )

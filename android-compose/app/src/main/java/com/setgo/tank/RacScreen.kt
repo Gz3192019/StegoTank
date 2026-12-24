@@ -645,6 +645,7 @@ private fun RacEmbedPanel(
     onScaleChange: (Int) -> Unit, onQualityChange: (Int) -> Unit,
     onSimulate: () -> Unit, onSaveSim: () -> Unit
 ) {
+    val context = LocalContext.current
     val tint = Color(0xFF6366F1)
     FeatureDualPicker(
         title = t("选择封面与秘密图", "選擇封面與祕密圖", "Pick cover & secret"),
@@ -806,6 +807,7 @@ private fun RacEmbedPanel(
                 primaryText = t("保存到相册", "保存到相冊", "Save to gallery"),
                 primaryIcon = MiuixIcons.Symbol.Save,
                 onPrimary = onSaveStego,
+                onShare = { com.setgo.tank.core.ShareImage.shareBitmap(context, stegoResultBmp, "rac_stego.png") },
                 secondary = listOf(Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset, onResetEmbed))
             )
         }
@@ -877,6 +879,7 @@ private fun RacEmbedPanel(
                 primaryText = t("保存恢复图到相册", "保存恢復圖到相冊", "Save recovered"),
                 primaryIcon = MiuixIcons.Symbol.Save,
                 onPrimary = onSaveSim,
+                onShare = { com.setgo.tank.core.ShareImage.shareBitmap(context, simRecoveredBmp, "rac_recovered.png") },
                 secondary = emptyList()
             )
         }
@@ -896,6 +899,7 @@ private fun RacExtractPanel(
     onExtract: () -> Unit,
     onSaveExtracted: () -> Unit, onResetExtract: () -> Unit
 ) {
+    val context = LocalContext.current
     FeatureStage(
         label = t("隐写图", "隱寫圖", "Stego image"),
         bmp = stegoBmp,
@@ -956,6 +960,7 @@ private fun RacExtractPanel(
                 primaryText = t("保存到相册", "保存到相冊", "Save to gallery"),
                 primaryIcon = MiuixIcons.Symbol.Save,
                 onPrimary = onSaveExtracted,
+                onShare = { com.setgo.tank.core.ShareImage.shareBitmap(context, extractResultBmp, "rac_extracted.png") },
                 secondary = listOf(Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset, onResetExtract))
             )
         }

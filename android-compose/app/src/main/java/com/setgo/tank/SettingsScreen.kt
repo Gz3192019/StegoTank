@@ -384,6 +384,91 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                 )
             }
 
+            // ===== 隐私与缓存 =====
+            var vaultEnabled by remember { mutableStateOf(com.setgo.tank.core.PasswordVault.isEnabled(ctx)) }
+            var vaultMsg by remember { mutableStateOf<String?>(null) }
+            var cacheMsg by remember { mutableStateOf<String?>(null) }
+            var clearingCache by remember { mutableStateOf(false) }
+            SuiteGroup(t("隐私与缓存", "隱私與緩存", "Privacy & cache")) {
+                BasicComponent(
+                    title = t("记住上次密码", "記住上次密碼", "Remember last password"),
+                    summary = t(
+                        "用系统密钥库加密保存最近一次密码；关闭会立即清除已存密码",
+                        "用系統金鑰庫加密儲存最近一次密碼；關閉會立即清除已存密碼",
+                        "Stores last password encrypted with Android Keystore; turning off clears it",
+                    ),
+                    endActions = {
+                        SuiteSwitch(
+                            checked = vaultEnabled,
+                            onCheckedChange = { on ->
+                                com.setgo.tank.core.PasswordVault.setEnabled(ctx, on)
+                                vaultEnabled = on
+                                vaultMsg = if (on) null else t("已关闭密码记忆并清除已存密码", "已關閉密碼記憶並清除已存密碼", "Password memory disabled and cleared")
+                            }
+                        )
+                    }
+                )
+                HorizontalDivider(Modifier.padding(start = 16.dp))
+                BasicComponent(
+                    title = t("清除已记住的密码", "清除已記住的密碼", "Clear saved password"),
+                    summary = t("删除密码保险箱中的所有记录", "刪除密碼保險箱中的所有記錄", "Remove all entries in the password vault"),
+                    endActions = {
+                        Text(
+                            t("清除", "清除", "Clear"),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                            modifier = Modifier.clickable {
+                                com.setgo.tank.core.PasswordVault.clear(ctx)
+                                vaultMsg = t("已清除记住的密码", "已清除記住的密碼", "Saved password cleared")
+                            }.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    },
+                    onClick = {
+                        com.setgo.tank.core.PasswordVault.clear(ctx)
+                        vaultMsg = t("已清除记住的密码", "已清除記住的密碼", "Saved password cleared")
+                    }
+                )
+                HorizontalDivider(Modifier.padding(start = 16.dp))
+                BasicComponent(
+                    title = t("清理临时结果缓存", "清理臨時結果緩存", "Clear temp result cache"),
+                    summary = t("清理批量队列与系统分享产生的临时文件，不影响相册", "清理批次佇列與系統分享產生的臨時檔案，不影響相簿", "Clears batch and share temp files; gallery files are untouched"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SuiteMainButton(
+                        text = if (clearingCache) t("清理中…", "清理中…", "Clearing…") else t("立即清理", "立即清理", "Clear now"),
+                        enabled = !clearingCache,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        clearingCache = true
+                        scope.launch(Dispatchers.IO) {
+                            var freed = 0L
+                            listOf("batch_out", "shared_out").forEach { name ->
+                                val dir = java.io.File(ctx.cacheDir, name)
+                                dir.listFiles()?.forEach { f ->
+                                    val len = f.length()
+                                    if (runCatching { f.delete() }.getOrDefault(false)) freed += len
+                                }
+                            }
+                            val mb = String.format(java.util.Locale.US, "%.2f", freed / 1024.0 / 1024.0)
+                            withContext(Dispatchers.Main) {
+                                clearingCache = false
+                                cacheMsg = t("已释放 ", "已釋放 ", "Freed ") + "${mb} MB"
+                            }
+                        }
+                    }
+                }
+                vaultMsg?.let {
+                    SuiteStatusText(text = it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+                cacheMsg?.let {
+                    SuiteStatusText(text = it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+            }
+
             // ===== 诊断日志 =====
             SuiteGroup(t("诊断", "診斷", "Diagnostics")) {
                 BasicComponent(

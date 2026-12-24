@@ -350,7 +350,12 @@ SuiteImmersivePage(
                         FeatureResultActions(
                             primaryText = t("保存到相册", "保存到相冊", "Save to gallery"),
                             primaryIcon = MiuixIcons.Symbol.Save,
-                            onPrimary = { requestSave(jpegBytes, "jpeg_stego.jpg") },
+                        onPrimary = { requestSave(jpegBytes, "jpeg_stego.jpg") },
+                        onShare = {
+                            com.setgo.tank.core.ShareImage.shareBytes(context, jpegBytes, "jpeg_stego.jpg", "image/jpeg") { ok ->
+                                status = if (ok) t("已调起系统分享", "已調起系統分享", "Shared via system sheet") else status
+                            }
+                        },
                             secondary = listOf(
                                 Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
                                     jpegBytes = null; previewBmp = null; carrierBmp = null; textInput = ""; fileBytes = null; fileName = ""; status = ""

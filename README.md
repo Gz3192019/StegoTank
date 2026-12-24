@@ -18,7 +18,7 @@ UI 组件基于 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miu
 
 ## 功能
 
-- **LSB 隐写**：文字或文件藏进 PNG 像素低位（1/2 bit 可选），自动 GZIP 压缩，可选 PBKDF2-HMAC-SHA256 + AES-256-GCM 加密
+- **LSB 隐写**：文字或文件藏进 PNG 像素低位（1/2 bit 可选），自动 GZIP 压缩，可选 PBKDF2-HMAC-SHA256 + AES-256-GCM 加密；结果支持像素痕迹放大预览与一键分享
 - **JPEG 隐写**：基于 DCT 系数隐写，支持容量计算、透明压缩与加密
 - **隐写检测**：单张 / 批量扫描（最多 10 张），给出「确定 / 疑似 / 未发现」判断与详细指标，支持复制 / 分享报告；已接入图夹容器结构检测（PNG IDAT / iTXt / GIF STEGDATA）
 - **文本隐写**：零宽字符把秘密藏进一段话，支持加密、自动压缩、复制与分享

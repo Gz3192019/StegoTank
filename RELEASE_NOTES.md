@@ -4,6 +4,39 @@
 
 ---
 
+## v1.0.55（测试版 · 2026-12-24）
+
+优化：
+- 二级页页首统一跟随主题色，卡片去掉多余灰框，与首页、设置页质感一致
+- 修复「嵌入 / 提取」分段条滚动时背后透出下方文字和图片的问题
+- 结果按钮末位不再被误标红；首页最近使用改为横向胶囊，功能重新按用途分组
+- 批量队列取消按钮改用关闭图标，避免歧义
+
+增加：
+- LSB / JPEG / RAC / 图片混淆 / 幻影 / 光棱 / 批量队列支持直接调起系统分享结果图，无需先存相册
+- LSB 结果新增「像素痕迹放大」，用热力色标出被改写的像素位置与占比
+- 设置页新增「隐私与缓存」：密码记忆开关、清除已记住的密码、清理临时结果缓存
+
+修改：
+- 版本号递增到 v1.0.55（versionCode 131）
+
+---
+
+Optimizations:
+- Subpage heroes now follow the app theme color with cleaner borderless miuix cards
+- Fixed content showing through behind the floating Encode/Decode bar while scrolling
+- Result action buttons no longer mis-color the last button red; compact recent strip and clearer home groups
+
+Added:
+- One-tap system share for LSB, JPEG, RAC, scramble, Phantom, Prism and batch outputs without saving to gallery first
+- LSB result pixel trace map showing modified pixels and their ratio
+- Settings Privacy & Cache section: password memory switch, clear saved password and temp cache cleanup
+
+Changed:
+- Version bumped to v1.0.55 (versionCode 131)
+
+---
+
 ## v1.0.54（测试版 · 2026-12-24）
 
 优化：

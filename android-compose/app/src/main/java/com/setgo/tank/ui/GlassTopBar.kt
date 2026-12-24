@@ -377,7 +377,26 @@ fun SuiteImmersivePage(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .graphicsLayer { translationY = -belowTravel.toPx() * collapseState.collapse().coerceIn(0f, 1f) }
-                .padding(top = expandedBelowTop),
+                .padding(top = expandedBelowTop)
+                // 折叠时给吸顶分段条铺半透明底 + 下沿羽化：挡住从分段条缝隙/下沿滚过的内容，
+                // 未折叠（c=0）时完全透明，不遮挡大标题区。
+                .drawBehind {
+                    val c = collapseState.collapse().coerceIn(0f, 1f)
+                    if (c > 0.01f) {
+                        val fadePx = 14.dp.toPx()
+                        val solidH = (size.height - fadePx).coerceAtLeast(0f)
+                        drawRect(color = colors.surface.copy(alpha = 0.88f * c), size = androidx.compose.ui.geometry.Size(size.width, solidH))
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(colors.surface.copy(alpha = 0.88f * c), colors.surface.copy(alpha = 0f)),
+                                startY = solidH,
+                                endY = size.height,
+                            ),
+                            topLeft = Offset(0f, solidH),
+                            size = androidx.compose.ui.geometry.Size(size.width, size.height - solidH),
+                        )
+                    }
+                },
         ) {
             belowBar(this)
         }

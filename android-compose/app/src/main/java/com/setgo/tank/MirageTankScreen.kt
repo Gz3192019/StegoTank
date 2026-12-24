@@ -349,6 +349,7 @@ SuiteImmersivePage(
                             primaryText = t("保存到相册（透明 PNG）", "保存到相冊（透明 PNG）", "Save transparent PNG"),
                             primaryIcon = MiuixIcons.Symbol.Save,
                             onPrimary = { requestSave(resultBmp, "mirage_tank.png") },
+                            onShare = { com.setgo.tank.core.ShareImage.shareBitmap(context, resultBmp, "mirage_tank.png") },
                             secondary = listOf(
                                 Triple(t("重置", "重置", "Reset"), MiuixIcons.Symbol.Reset) {
                                     resultBmp = null; previewBmp = null; frontBmp = null; backBmp = null; status = ""
