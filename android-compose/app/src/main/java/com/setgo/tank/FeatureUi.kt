@@ -1,11 +1,6 @@
 package com.setgo.tank
 
 import android.graphics.Bitmap
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -130,22 +125,22 @@ internal fun rememberFeatureModeScrollReset(mode: Any, scrollState: androidx.com
 }
 
 /**
- * 嵌入 / 提取面板的统一切换过渡：淡入淡出，不做高度插值（避免两套内容高度差把整页顶得跳一下）。
+ * 嵌入 / 提取面板的统一内容容器。
+ * 注意：这里必须是纵向 Column，不能用裸 AnimatedContent / Crossfade 直接包住页面内容——
+ * 它们的子布局会把并列写出的多个卡片放在同一 (0,0) 坐标重叠，导致整页 UI 挤成一团。
+ * 调用点通常已在 FeatureColumn 内，此处再补一层 14dp 等距 Column，保证面板内部与普通卡片同样间距。
  */
 @Composable
 internal fun FeatureModeContent(
     mode: Any,
     modifier: Modifier = Modifier,
-    content: @Composable (Any) -> Unit
+    content: @Composable ColumnScope.(Any) -> Unit
 ) {
-    AnimatedContent(
-        targetState = mode,
+    Column(
         modifier = modifier.fillMaxWidth(),
-        transitionSpec = {
-            (fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(120))).using(null)
-        },
-        label = "feature-mode-content"
-    ) { m -> content(m) }
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        content = { content(mode) }
+    )
 }
 
 /** 功能页统一滚动容器：让出大标题 + 可选吸顶模式条，底部留出悬浮导航栏空间。 */

@@ -30,8 +30,10 @@ android {
         // 全模块结果图一键系统分享；LSB 像素痕迹放大；设置页隐私与缓存管理；首页分组整理。
         // 132 / v1.0.56：嵌入 / 提取双模式统一（页首文案跟随模式、切换淡入淡出并回顶、清上一模式状态）；
         // 上传舞台与注记统一主题主色；提取结果卡与嵌入结果卡同款（含主/次操作）；文本隐写结果同步统一。
-        versionCode = 132
-        versionName = "v1.0.56"
+        // 133 / v1.0.57：修复 v1.0.56 的 FeatureModeContent 用裸 AnimatedContent 包裹多个并列组件导致卡片重叠挤压的问题，
+        // 改回等距纵向 Column 容器（保留切换回顶与 Hero/结果卡统一）。
+        versionCode = 133
+        versionName = "v1.0.57"
         ndk {
             abiFilters += "arm64-v8a"
         }

@@ -4,6 +4,20 @@
 
 ---
 
+## v1.0.57（测试版 · 2026-12-26）
+
+修改：
+- 修复 LSB、JPEG、RAC、文本隐写、图夹二级页所有卡片叠在一起、挤成一团的问题（上一版切换容器少了纵向排列）
+- 嵌入 / 提取切换保留自动回顶和文案、结果卡统一，去掉会导致重叠的整块淡入淡出动画
+
+---
+
+Changed:
+- Fixed cards stacking on top of each other in LSB, JPEG, RAC, Text and Tujia pages
+- Kept auto-scroll-to-top and unified hero/result cards when switching modes, removed the overlapping cross-fade wrapper
+
+---
+
 ## v1.0.56（测试版 · 2026-12-24）
 
 优化：
