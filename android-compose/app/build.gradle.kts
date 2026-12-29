@@ -37,8 +37,9 @@ android {
         // 输入框全迁新版 TextFieldState API；开关/下拉换官方 SwitchPreference、WindowDropdownPreference（引入 miuix-preference）。
         // 136 / v1.0.60：移除首页功能收藏分组与行内五角星（功能不多无需收藏），行尾回归官方跳转箭头；保留最近使用与搜索。
         // 137 / v1.0.61：全部移除预测性返回/页面推入时的底层黑色压暗遮罩（scrim），返回滑出时上一页原亮度直出；手势几何与状态保留逻辑不变。
-        versionCode = 137
-        versionName = "v1.0.61"
+        // 138 / v1.0.62：吸顶「嵌入/提取」等分段条去掉折叠时垫在下面的白色横条底板（含下沿羽化），改为纯悬浮胶囊跟随顶栏上移。
+        versionCode = 138
+        versionName = "v1.0.62"
         ndk {
             abiFilters += "arm64-v8a"
         }

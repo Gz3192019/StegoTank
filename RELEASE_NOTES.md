@@ -4,6 +4,17 @@
 
 ---
 
+## v1.0.62（测试版 · 2026-12-30）
+
+优化：
+- 二级页「嵌入 / 提取」等吸顶分段条去掉下面垫着的白色横条底板（含下沿羽化），改为纯悬浮分段胶囊，随顶栏折叠自然上移
+
+---
+
+Optimizations:
+- Removed the white backing strip (and bottom fade) behind pinned mode segmented bars on secondary pages; the segmented pill now floats cleanly over content and follows the collapsing top bar
+---
+
 ## v1.0.61（测试版 · 2026-12-30）
 
 优化：

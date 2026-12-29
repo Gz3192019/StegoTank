@@ -368,7 +368,7 @@ fun SuiteImmersivePage(
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        // 固定钉在顶栏下沿的附加条：静止时让出大标题区，随折叠进度上移到折叠栏下方。
+        // 悬浮在顶栏下沿的分段附加条：不铺白色底板，只让胶囊本身浮在内容上方；随折叠进度上移到折叠栏下方。
         // 用 graphicsLayer 位移读取动画值，避免折叠动画每帧重组整页内容。
         val expandedBelowTop = statusTop + SuiteTopBarMetrics.collapsedHeight + SuiteTopBarMetrics.largeTitleArea + 6.dp
         val belowTravel = SuiteTopBarMetrics.largeTitleArea + 6.dp
@@ -377,26 +377,7 @@ fun SuiteImmersivePage(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .graphicsLayer { translationY = -belowTravel.toPx() * collapseState.collapse().coerceIn(0f, 1f) }
-                .padding(top = expandedBelowTop)
-                // 折叠时给吸顶分段条铺半透明底 + 下沿羽化：挡住从分段条缝隙/下沿滚过的内容，
-                // 未折叠（c=0）时完全透明，不遮挡大标题区。
-                .drawBehind {
-                    val c = collapseState.collapse().coerceIn(0f, 1f)
-                    if (c > 0.01f) {
-                        val fadePx = 14.dp.toPx()
-                        val solidH = (size.height - fadePx).coerceAtLeast(0f)
-                        drawRect(color = colors.surface.copy(alpha = 0.88f * c), size = androidx.compose.ui.geometry.Size(size.width, solidH))
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                listOf(colors.surface.copy(alpha = 0.88f * c), colors.surface.copy(alpha = 0f)),
-                                startY = solidH,
-                                endY = size.height,
-                            ),
-                            topLeft = Offset(0f, solidH),
-                            size = androidx.compose.ui.geometry.Size(size.width, size.height - solidH),
-                        )
-                    }
-                },
+                .padding(top = expandedBelowTop),
         ) {
             belowBar(this)
         }
