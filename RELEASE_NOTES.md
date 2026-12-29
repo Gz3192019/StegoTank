@@ -4,6 +4,20 @@
 
 ---
 
+## v1.0.58（测试版 · 2026-12-30）
+
+优化：
+- 更新 miuix 至 0.9.5-rc07，修复背景模糊接缝、弹窗系统栏颜色跟随主题、弹层退出时立即恢复背后触摸
+- 更新 activity-compose 至 1.13.1、ZXing 至 3.6.0，以及 AGP 9.5.3 与 Gradle 9.9.4
+
+---
+
+Optimizations:
+- Updated miuix to 0.9.5-rc07 for blur seam fixes, dialog system bar theme sync and smoother popup dismissal
+- Updated activity-compose to 1.13.1, ZXing to 3.6.0, AGP to 9.5.3 and Gradle to 9.9.4
+
+---
+
 ## v1.0.57（测试版 · 2026-12-26）
 
 修改：
