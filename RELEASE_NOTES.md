@@ -4,6 +4,17 @@
 
 ---
 
+## v1.0.60（测试版 · 2026-12-30）
+
+删除：
+- 移除首页「收藏」分组和功能行右侧的五角星收藏按钮（功能数量不多，没必要单独收藏），行尾恢复统一的右箭头；最近使用和搜索功能保留
+
+---
+
+Removed:
+- Removed the Favorites section and the star button on home feature rows (too few modules to need favorites); rows now show the standard chevron again, while Recent and Search stay unchanged
+---
+
 ## v1.0.59（测试版 · 2026-12-30）
 
 增加：

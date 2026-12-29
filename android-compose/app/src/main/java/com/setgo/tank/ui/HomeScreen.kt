@@ -99,14 +99,10 @@ fun SuiteHomeScreen(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var query by rememberSaveable { mutableStateOf("") }
-    var favorites by remember { mutableStateOf(HomePrefs.favorites(context)) }
     var recent by remember { mutableStateOf(HomePrefs.recent(context)) }
     val openFeature: (FeatureItem) -> Unit = { item ->
         recent = HomePrefs.noteOpened(context, item.id)
         onOpenFeature(item)
-    }
-    val toggleFavorite: (FeatureItem) -> Unit = { item ->
-        favorites = HomePrefs.toggleFavorite(context, item.id)
     }
     val density = LocalDensity.current
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -148,32 +144,6 @@ fun SuiteHomeScreen(
                     item.id.contains(q, ignoreCase = true) ||
                     item.title.contains(q, ignoreCase = true)
 
-            if (q.isBlank() && favorites.isNotEmpty()) {
-                val favItems = features.filter { it.id in favorites }
-                item(key = "title-fav") {
-                    SmallTitle(
-                        text = t("收藏", "收藏", "Favorites"),
-                        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
-                    )
-                }
-                item(key = "group-fav") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 16.dp,
-                        insideMargin = PaddingValues(0.dp)
-                    ) {
-                        favItems.forEachIndexed { index, item ->
-                            if (index > 0) HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
-                            HomeFeatureRow(
-                                item = item,
-                                favorite = true,
-                                onToggleFavorite = { toggleFavorite(item) },
-                                onClick = { openFeature(item) }
-                            )
-                        }
-                    }
-                }
-            }
 
             if (q.isBlank() && recent.isNotEmpty()) {
                 val recentItems = recent.take(6).mapNotNull { id -> features.firstOrNull { it.id == id } }
@@ -244,8 +214,6 @@ fun SuiteHomeScreen(
                                 if (index > 0) HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
                                 HomeFeatureRow(
                                     item = item,
-                                    favorite = item.id in favorites,
-                                    onToggleFavorite = { toggleFavorite(item) },
                                     onClick = { openFeature(item) }
                                 )
                             }
@@ -275,8 +243,6 @@ fun SuiteHomeScreen(
                                     }
                                     HomeFeatureRow(
                                         item = item,
-                                        favorite = item.id in favorites,
-                                        onToggleFavorite = { toggleFavorite(item) },
                                         onClick = { openFeature(item) }
                                     )
                                 }
@@ -332,12 +298,10 @@ fun SuiteHomeScreen(
     }
 }
 
-/** 首页功能行：图标 + 标题副标题 + 收藏星标。 */
+/** 首页功能行：图标 + 标题副标题 + 跳转箭头。 */
 @Composable
 private fun HomeFeatureRow(
     item: FeatureItem,
-    favorite: Boolean,
-    onToggleFavorite: () -> Unit,
     onClick: () -> Unit
 ) {
     SuiteNavRow(
@@ -351,21 +315,6 @@ private fun HomeFeatureRow(
                     .size(34.dp)
                     .clip(RoundedCornerShape(10.dp))
             )
-        },
-        endActions = {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(onClick = onToggleFavorite)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (favorite) "★" else "☆",
-                    fontSize = 18.sp,
-                    color = if (favorite) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions
-                )
-            }
         },
         onClick = onClick
     )

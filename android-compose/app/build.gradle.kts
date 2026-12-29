@@ -35,8 +35,9 @@ android {
         // 134 / v1.0.58：依赖更新（miuix 0.9.5-rc07、activity-compose 1.13.1、zxing 3.6.0、AGP 9.5.3、Gradle 9.9.4）。
         // 135 / v1.0.59：主题放开深色模式（浅色/深色/跟随系统三档）；分段条全换官方 TabRowWithContour 滑动动画；
         // 输入框全迁新版 TextFieldState API；开关/下拉换官方 SwitchPreference、WindowDropdownPreference（引入 miuix-preference）。
-        versionCode = 135
-        versionName = "v1.0.59"
+        // 136 / v1.0.60：移除首页功能收藏分组与行内五角星（功能不多无需收藏），行尾回归官方跳转箭头；保留最近使用与搜索。
+        versionCode = 136
+        versionName = "v1.0.60"
         ndk {
             abiFilters += "arm64-v8a"
         }
