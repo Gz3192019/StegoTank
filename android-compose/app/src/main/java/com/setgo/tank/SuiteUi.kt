@@ -31,12 +31,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +74,8 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.TabRowDefaults
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -76,8 +86,12 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 
 // ===================== 全局主题状态 =====================
 
-/** 明暗（当前固定亮色，保留字段让配色令牌走统一分支） */
+/** 明暗（运行时由 AppTheme 根据 suiteThemeMode 与系统深浅计算写入） */
 var suiteDark by mutableStateOf(false)
+
+/** 主题明暗模式（用户可选三档，持久化到 SharedPreferences） */
+enum class SuiteThemeMode { Light, Dark, System }
+var suiteThemeMode by mutableStateOf(SuiteThemeMode.Light)
 
 /**
  * 当前渲染的强调色（v1.0.29 起是「动画值」）：
@@ -245,8 +259,7 @@ internal fun SuiteModeSwitch(
 }
 
 /**
- * 高辨识度分段切换条：选中项使用实心主题色药丸 + 自动对比文字 + 微投影，
- * 无条件保证「当前在哪一页」一眼可见（浅色主题 + 浅主题色时自动改用深色药丸）。
+ * 分段切换条：直接使用 miuix 官方 TabRowWithContour（自带 200ms 平滑滑动选中块与外轮廓胶囊）。
  */
 @Composable
 internal fun SuiteSegmentedSwitch(
@@ -259,58 +272,24 @@ internal fun SuiteSegmentedSwitch(
     val darkPill = !suiteDark && suiteAccent.isLight()
     val selectedBg = if (darkPill) SuTitle else suiteAccent
     val selectedFg = if (darkPill) Color.White else suiteAccent.onAccentFg()
-    val container = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 16.dp, vertical = 6.dp)
-        .clip(RoundedCornerShape(26.dp))
-        .background(SuSegBg)
-        .border(1.dp, SuTitle.copy(alpha = 0.06f), RoundedCornerShape(26.dp))
-        .padding(4.dp)
-    Row(
-        modifier = container,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        SegTab(leftLabel, selected = leftSelected, selectedBg = selectedBg, selectedFg = selectedFg, onClick = onSelectLeft)
-        SegTab(rightLabel, selected = !leftSelected, selectedBg = selectedBg, selectedFg = selectedFg, onClick = onSelectRight)
-    }
-}
-
-@Composable
-private fun RowScope.SegTab(
-    label: String,
-    selected: Boolean,
-    selectedBg: Color,
-    selectedFg: Color,
-    onClick: () -> Unit
-) {
-    val bg by animateColorAsState(
-        if (selected) selectedBg else Color.Transparent,
-        tween(240),
-        label = "suiteSegBg"
-    )
-    val fg by animateColorAsState(
-        if (selected) selectedFg else SuSub,
-        tween(240),
-        label = "suiteSegFg"
-    )
-    Box(
+    TabRowWithContour(
+        tabs = listOf(leftLabel, rightLabel),
+        selectedTabIndex = if (leftSelected) 0 else 1,
+        onTabSelected = { idx -> if (idx == 0) onSelectLeft() else onSelectRight() },
         modifier = Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(22.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            label,
-            style = TextStyle(
-                color = fg,
-                fontSize = 15.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-            )
-        )
-    }
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = TabRowDefaults.tabRowColors(
+            backgroundColor = SuSegBg,
+            contentColor = SuSub,
+            selectedBackgroundColor = selectedBg,
+            selectedContentColor = selectedFg
+        ),
+        minWidth = 0.dp,
+        maxWidth = Dp.Infinity,
+        height = 56.dp,
+        itemSpacing = 4.dp
+    )
 }
 
 /** 磁贴行：标题 + 副标题 + 尾部 */
@@ -368,7 +347,42 @@ internal fun SuitePageColumn(
     )
 }
 
-/** 统一文本输入框：圆角浅底、14sp 正文、密码可切换显示 */
+/** 密码星号掩码（新版 TextField API 用 OutputTransformation 替代废弃的 PasswordVisualTransformation） */
+internal val PasswordMaskOutputTransformation = OutputTransformation {
+    if (length > 0) replace(0, length, "•".repeat(length))
+}
+
+/** 将外部受控 value 与 miuix 新版 TextFieldState 双向同步，方便外部清空/填入密码等操作保持不变。 */
+@Composable
+internal fun rememberSyncedTextFieldState(
+    value: String,
+    onValueChange: (String) -> Unit,
+): TextFieldState {
+    val state = rememberTextFieldState(initialText = value)
+    val currentOnChange by rememberUpdatedState(onValueChange)
+    val externalValue = remember { mutableStateOf(value) }
+    externalValue.value = value
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) {
+            state.edit { replace(0, length, value) }
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { text ->
+            if (text == externalValue.value) return@collect
+            currentOnChange(text)
+            // 等下一帧重组完成后再读外部最新值：外部若做了过滤/截断/拒绝输入，统一在此回写对齐
+            withFrameNanos { }
+            val latest = externalValue.value
+            if (state.text.toString() != latest) {
+                state.edit { replace(0, length, latest) }
+            }
+        }
+    }
+    return state
+}
+
+/** 统一文本输入框：圆角浅底、14sp 正文、密码可切换显示（miuix TextField TextFieldState 重载） */
 @Composable
 internal fun SuiteTextField(
     value: String,
@@ -381,9 +395,9 @@ internal fun SuiteTextField(
     enabled: Boolean = true
 ) {
     var visible by remember { mutableStateOf(false) }
+    val state = rememberSyncedTextFieldState(value, onValueChange)
     TextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = state,
         modifier = modifier.fillMaxWidth().heightIn(min = minHeight),
         insideMargin = DpSize(16.dp, 12.dp),
         cornerRadius = 14.dp,
@@ -391,8 +405,8 @@ internal fun SuiteTextField(
         useLabelAsPlaceholder = true,
         enabled = enabled,
         textStyle = TextStyle(color = if (enabled) SuTitle else SuSub, fontSize = 14.sp, lineHeight = 20.sp),
-        singleLine = singleLine,
-        visualTransformation = if (password && !visible) PasswordVisualTransformation() else VisualTransformation.None,
+        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(),
+        outputTransformation = if (password && !visible) PasswordMaskOutputTransformation else null,
         colors = TextFieldDefaults.textFieldColors(
             backgroundColor = if (enabled) SuSegBg else SuSegBg.copy(alpha = 0.45f),
             labelColor = SuSub.copy(alpha = if (enabled) 0.78f else 0.45f),
@@ -728,6 +742,11 @@ internal fun loadThemePrefs(context: android.content.Context) {
         else -> SuiteLang.Simplified
     }
     suiteBackGesture = sp.getBoolean("backGesture", true)
+    suiteThemeMode = when (sp.getString("themeMode", "Light")) {
+        "Dark" -> SuiteThemeMode.Dark
+        "System" -> SuiteThemeMode.System
+        else -> SuiteThemeMode.Light
+    }
 }
 
 internal fun saveThemePrefs(context: android.content.Context) {
@@ -740,6 +759,7 @@ internal fun saveThemePrefs(context: android.content.Context) {
         .putBoolean("spec2025", suiteColorSpec == SuiteColorSpec.Spec2025)
         .putString("lang", suiteLang.name)
         .putBoolean("backGesture", suiteBackGesture)
+        .putString("themeMode", suiteThemeMode.name)
         .putBoolean("defaultWhiteV1", true)
         .apply()
 }

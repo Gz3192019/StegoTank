@@ -33,8 +33,10 @@ android {
         // 133 / v1.0.57：修复 v1.0.56 的 FeatureModeContent 用裸 AnimatedContent 包裹多个并列组件导致卡片重叠挤压的问题，
         // 改回等距纵向 Column 容器（保留切换回顶与 Hero/结果卡统一）。
         // 134 / v1.0.58：依赖更新（miuix 0.9.5-rc07、activity-compose 1.13.1、zxing 3.6.0、AGP 9.5.3、Gradle 9.9.4）。
-        versionCode = 134
-        versionName = "v1.0.58"
+        // 135 / v1.0.59：主题放开深色模式（浅色/深色/跟随系统三档）；分段条全换官方 TabRowWithContour 滑动动画；
+        // 输入框全迁新版 TextFieldState API；开关/下拉换官方 SwitchPreference、WindowDropdownPreference（引入 miuix-preference）。
+        versionCode = 135
+        versionName = "v1.0.59"
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -109,9 +111,10 @@ dependencies {
     implementation("org.jetbrains.compose.ui:ui:1.13.0")
     implementation("org.jetbrains.compose.animation:animation:1.13.0")
 
-    // Miuix 0.9.5-rc07（当前最新）：ui + 真玻璃采样（blur）+ 符号图标（icons-symbol）
+    // Miuix 0.9.5-rc07（当前最新）：ui + 真玻璃采样（blur）+ 官方设置项（preference）+ 符号图标（icons-symbol）
     implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc07")
     implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc07")
+    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc07")
     implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc07")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

@@ -25,6 +25,7 @@ fun rememberSuiteColors(
     tint: Float,
     paletteStyle: SuitePaletteStyle,
     colorSpec: SuiteColorSpec,
+    dark: Boolean,
 ): Colors {
     val palette = when (paletteStyle) {
         SuitePaletteStyle.TonalSpot -> ThemePaletteStyle.TonalSpot
@@ -35,10 +36,10 @@ fun rememberSuiteColors(
         SuitePaletteStyle.Monochrome -> ThemePaletteStyle.Monochrome
     }
     val spec = if (colorSpec == SuiteColorSpec.Spec2025) ThemeColorSpec.Spec2025 else ThemeColorSpec.Spec2021
-    // 每帧种子都变，所以 controller 跟着 seed 重建；MonetLight 里 dynamicColors 按 (seed, spec, palette) remember
-    val controller = remember(seed, palette, spec) {
+    // 每帧种子都变，所以 controller 跟着 seed 重建；MonetLight/MonetDark 里 dynamicColors 按 (seed, spec, palette, mode) remember
+    val controller = remember(seed, palette, spec, dark) {
         ThemeController(
-            colorSchemeMode = ColorSchemeMode.MonetLight,
+            colorSchemeMode = if (dark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight,
             keyColor = seed,
             paletteStyle = palette,
             colorSpec = spec,
@@ -48,26 +49,25 @@ fun rememberSuiteColors(
     // 主色跟随 Monet 调色板样式/规格（Expressive 偏色相、Vibrant 提饱和、Monochrome 去色）
     val accent = SuiteAccent.fromSeed(
         seed = seed,
-        dark = false,
+        dark = dark,
         palettePrimary = monet.primary,
         paletteStyle = paletteStyle,
     )
     val amount = tint.coerceIn(0f, 1f)
-    val title = Color(0xFF141417)
-    val sub = Color(0xFF7C7C82)
-    // 背景/卡片保留瓷白底与染色强度，同时混入 Monet 的中性色板：
+    val title = if (dark) Color(0xFFF2F2F4) else Color(0xFF141417)
+    val sub = if (dark) Color(0xFFA0A0A8) else Color(0xFF7C7C82)
+    // 背景/卡片保留白瓷/深灰底与染色强度，同时混入 Monet 的中性色板：
     // 不同样式（Vibrant 更活、Expressive 暖紫、Monochrome 纯灰）与 2021/2025 规格
     // 会真正改变整套界面的底色与层次，而不是只影响描边。
-    // 默认纯白主题走独立的白瓷中性色板（不被 Monet 的偏色带跑）
     val neutralWhite = SuiteAccent.isNeutralWhite(seed)
-    val bg = if (neutralWhite) suiteBackgroundOf(seed, tint, false)
-    else lerpC(suiteBackgroundOf(seed, tint, false), monet.background, 0.55f)
-    val card = if (neutralWhite) suiteCardOf(seed, tint, false)
-    else lerpC(suiteCardOf(seed, tint, false), monet.surfaceContainer, 0.55f)
-    val cardHigh = if (neutralWhite) suiteCardHighOf(seed, tint, false)
-    else lerpC(suiteCardHighOf(seed, tint, false), monet.surfaceContainerHigh, 0.55f)
-    val seg = if (neutralWhite) suiteSegOf(seed, tint, false)
-    else lerpC(suiteSegOf(seed, tint, false), monet.surfaceVariant, 0.55f)
+    val bg = if (neutralWhite) suiteBackgroundOf(seed, tint, dark)
+    else lerpC(suiteBackgroundOf(seed, tint, dark), monet.background, 0.55f)
+    val card = if (neutralWhite) suiteCardOf(seed, tint, dark)
+    else lerpC(suiteCardOf(seed, tint, dark), monet.surfaceContainer, 0.55f)
+    val cardHigh = if (neutralWhite) suiteCardHighOf(seed, tint, dark)
+    else lerpC(suiteCardHighOf(seed, tint, dark), monet.surfaceContainerHigh, 0.55f)
+    val seg = if (neutralWhite) suiteSegOf(seed, tint, dark)
+    else lerpC(suiteSegOf(seed, tint, dark), monet.surfaceVariant, 0.55f)
     return monet.copy(
         primary = accent.primary,
         onPrimary = accent.onPrimary,

@@ -4,6 +4,34 @@
 
 ---
 
+## v1.0.59（测试版 · 2026-12-30）
+
+增加：
+- 新增深色模式，外观支持「浅色 / 深色 / 跟随系统」三档切换，状态栏与导航栏图标明暗自动跟随，重启后保留设置
+
+优化：
+- 分段切换条（主页与所有二级页顶部）统一换成 miuix 官方 TabRowWithContour，带选中胶囊滑动动画
+- 开关设置行统一换成官方 SwitchPreference（整行可点、原生按压态）
+- 外观模式、调色板样式、颜色规格、界面语言换成官方 WindowDropdownPreference 下拉选择，去掉手风琴打勾列表
+- 设置页进度条换成官方 LinearProgressIndicator
+
+修改：
+- 全部输入框迁移到新版 TextField(TextFieldState) 接口，密码掩码改用 OutputTransformation
+
+---
+
+Added:
+- Added dark mode with Light / Dark / Follow System options, automatic status/navigation bar icon contrast and saved preference
+
+Optimizations:
+- Switched segmented bars (home and all feature pages) to official TabRowWithContour with sliding indicator animation
+- Switched toggle rows to official SwitchPreference and dropdown selections to official WindowDropdownPreference
+- Replaced custom progress bar with official LinearProgressIndicator
+
+Changed:
+- Migrated all text fields to the TextFieldState API with OutputTransformation for password masking
+---
+
 ## v1.0.58（测试版 · 2026-12-30）
 
 优化：

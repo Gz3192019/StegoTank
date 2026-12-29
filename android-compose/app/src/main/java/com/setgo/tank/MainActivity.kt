@@ -1,5 +1,6 @@
 package com.setgo.tank
 
+import android.app.Activity
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -8,13 +9,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsControllerCompat
 import com.setgo.tank.ui.GlassPrefs
 import com.setgo.tank.ui.SuiteAppShell
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -123,9 +128,22 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    // 深色模式写死：始终浅色。瓷白底 + 主题色染色是本产品特色，不做深色适配（不跟随系统深浅）
-    suiteDark = false
+    // 深色模式三档：浅色 / 深色 / 跟随系统（设置页可选，持久化到 SharedPreferences）
+    val systemDark = isSystemInDarkTheme()
+    val dark = when (suiteThemeMode) {
+        SuiteThemeMode.Light -> false
+        SuiteThemeMode.Dark -> true
+        SuiteThemeMode.System -> systemDark
+    }
+    suiteDark = dark
     val context = LocalContext.current
+    val view = LocalView.current
+    SideEffect {
+        val window = (context as? Activity)?.window ?: return@SideEffect
+        val controller = WindowInsetsControllerCompat(window, view)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+    }
     // 莫奈取色的种子在首次组合时读一次即可（壁纸不变种子不变）
     val monetSeed = remember { Color(systemAccentSeed(context)) }
     val targetSeed = if (suiteMonet) monetSeed else suiteAccentSeed
@@ -138,9 +156,9 @@ fun AppTheme(content: @Composable () -> Unit) {
     // 同步给旧配色令牌（SuBg / SuCardBg / SuBlue / SuAccentFg …）：
     // AppTheme 自身不读 suiteAccent，这里是单向「前向写」，不会触发反向写回
     suiteAccent = animatedSeed
-    val colors = rememberSuiteColors(animatedSeed, suiteTint, suitePaletteStyle, suiteColorSpec)
+    val colors = rememberSuiteColors(animatedSeed, suiteTint, suitePaletteStyle, suiteColorSpec, dark)
     // 主题状态持久化：任何主题 / 染色 / 语言 / 过渡变化都落盘
-    LaunchedEffect(suiteAccentSeed, suiteMonet, suiteTint, suitePaletteStyle, suiteColorSpec, suiteLang, suiteBackGesture) {
+    LaunchedEffect(suiteAccentSeed, suiteMonet, suiteTint, suitePaletteStyle, suiteColorSpec, suiteLang, suiteBackGesture, suiteThemeMode, dark) {
         saveThemePrefs(context)
     }
     MiuixTheme(

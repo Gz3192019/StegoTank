@@ -32,6 +32,8 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
@@ -224,7 +226,7 @@ internal fun SuiteParagraphCard(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** 细进度条（自绘，替代 material3 LinearProgressIndicator，省掉整个 M3 依赖） */
+/** 细进度条（直接使用 miuix 官方 LinearProgressIndicator API） */
 @Composable
 internal fun SuiteProgress(
     progress: Float,
@@ -233,22 +235,15 @@ internal fun SuiteProgress(
     trackColor: Color = MiuixTheme.colorScheme.surfaceContainerHigh,
     barHeight: Dp = 4.dp
 ) {
-    val fraction = progress.coerceIn(0f, 1f)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(barHeight)
-            .clip(RoundedCornerShape(barHeight / 2))
-            .background(trackColor)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(fraction)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(barHeight / 2))
-                .background(color)
-        )
-    }
+    LinearProgressIndicator(
+        progress = { progress.coerceIn(0f, 1f) },
+        modifier = modifier,
+        colors = ProgressIndicatorDefaults.progressIndicatorColors(
+            foregroundColor = color,
+            backgroundColor = trackColor
+        ),
+        height = barHeight
+    )
 }
 
 /** 行间距辅助（列表尾部留白） */

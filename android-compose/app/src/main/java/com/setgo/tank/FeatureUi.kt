@@ -69,8 +69,11 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Close3
@@ -392,9 +395,9 @@ internal fun FeatureTextField(
     textSize: Int = 14
 ) {
     var visible by remember { mutableStateOf(false) }
+    val state = rememberSyncedTextFieldState(value, onValueChange)
     TextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = state,
         modifier = modifier.fillMaxWidth().heightIn(min = minHeight),
         insideMargin = DpSize(14.dp, 12.dp),
         cornerRadius = 13.dp,
@@ -406,8 +409,8 @@ internal fun FeatureTextField(
             fontSize = textSize.sp,
             lineHeight = (textSize + 6).sp
         ),
-        singleLine = singleLine,
-        visualTransformation = if (password && !visible) PasswordVisualTransformation() else VisualTransformation.None,
+        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(),
+        outputTransformation = if (password && !visible) PasswordMaskOutputTransformation else null,
         colors = TextFieldDefaults.textFieldColors(
             backgroundColor = MiuixTheme.colorScheme.surfaceVariant,
             labelColor = SuSub.copy(alpha = if (enabled) 0.8f else 0.45f),
@@ -490,49 +493,22 @@ internal fun FeatureSegmented(
     modifier: Modifier = Modifier,
     height: Dp = 46.dp
 ) {
-    val safeSelected = selected.coerceIn(0, (options.size - 1).coerceAtLeast(0))
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(15.dp))
-            .background(MiuixTheme.colorScheme.surfaceVariant)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        options.forEachIndexed { index, label ->
-            val isSelected = index == safeSelected
-            Button(
-                onClick = { onSelect(index) },
-                modifier = Modifier.weight(1f).height(height),
-                cornerRadius = 12.dp,
-                minWidth = 0.dp,
-                minHeight = height,
-                insideMargin = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                colors = if (isSelected) {
-                    ButtonDefaults.buttonColors(
-                        color = MiuixTheme.colorScheme.primary,
-                        contentColor = MiuixTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    ButtonDefaults.buttonColors(
-                        color = Color.Transparent,
-                        contentColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                }
-            ) {
-                Text(
-                    text = label,
-                    style = TextStyle(
-                        fontSize = 14.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
+    TabRowWithContour(
+        tabs = options,
+        selectedTabIndex = selected.coerceIn(0, (options.size - 1).coerceAtLeast(0)),
+        onTabSelected = onSelect,
+        modifier = modifier.fillMaxWidth(),
+        colors = TabRowDefaults.tabRowColors(
+            backgroundColor = MiuixTheme.colorScheme.surfaceVariant,
+            contentColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            selectedBackgroundColor = MiuixTheme.colorScheme.primary,
+            selectedContentColor = MiuixTheme.colorScheme.onPrimary
+        ),
+        minWidth = 0.dp,
+        maxWidth = Dp.Infinity,
+        height = height + 10.dp,
+        itemSpacing = 4.dp
+    )
 }
 
 /** 多选项网格：每项是 miuix Button，选中 = 主色实心，未选中 = 浅中性底，保证白底主题对比度。 */
@@ -632,13 +608,13 @@ internal fun FeatureSwitchRow(
     checked: Boolean,
     onChange: (Boolean) -> Unit
 ) {
-    BasicComponent(
+    SwitchPreference(
+        checked = checked,
+        onCheckedChange = onChange,
         title = title,
         summary = subtitle,
-        endActions = { Switch(checked = checked, onCheckedChange = onChange) },
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
         holdDownState = checked,
-        onClick = { onChange(!checked) }
     )
 }
 

@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +81,9 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -125,6 +127,15 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
 
             // ===== 主题色 =====
             SuiteGroup(t("主题颜色", "主題顏色", "Accent color")) {
+                val modeLabels = listOf(t("浅色", "淺色", "Light"), t("深色", "深色", "Dark"), t("跟随系统", "跟隨系統", "System"))
+                WindowDropdownPreference(
+                    items = modeLabels,
+                    selectedIndex = suiteThemeMode.ordinal,
+                    title = t("外观模式", "外觀模式", "Appearance"),
+                    summary = t("支持跟随系统深浅色切换", "支援跟隨系統深淺色切換", "Follow system dark/light mode if desired"),
+                    onSelectedIndexChange = { idx -> suiteThemeMode = SuiteThemeMode.entries[idx] },
+                )
+                HorizontalDivider(Modifier.padding(start = 16.dp))
                 Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)) {
                     // 第一行：莫奈 + 默认（纯白）+ 4 个固定色（共 6 枚）
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -190,85 +201,38 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
 
                 HorizontalDivider(Modifier.padding(start = 16.dp))
 
-                // 取色算法（paletteStyle + colorSpec）
-                val effectiveSpec = if (
-                    suiteColorSpec == SuiteColorSpec.Spec2025 &&
-                    !suitePaletteStyle.supportsSpec2025
-                ) "Spec 2021" else suiteColorSpec.label
-                var algoOpen by remember { mutableStateOf(false) }
-                BasicComponent(
-                    title = t("取色算法", "取色演算法", "Color algorithm"),
-                    summary = suitePaletteStyle.label + " · " + effectiveSpec,
-                    endActions = { ExpandChevron(algoOpen) },
-                    onClick = { algoOpen = !algoOpen },
+                // 取色算法：官方下拉窗选择，平铺两行比折叠网格更直接
+                val styles = SuitePaletteStyle.entries
+                WindowDropdownPreference(
+                    items = styles.map { it.label },
+                    selectedIndex = suitePaletteStyle.ordinal,
+                    title = t("调色板样式", "調色板樣式", "Palette style"),
+                    onSelectedIndexChange = { idx -> suitePaletteStyle = styles[idx] },
                 )
-                AnimatedVisibility(
-                    visible = algoOpen,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-                        HorizontalDivider(Modifier.padding(bottom = 10.dp))
-                        Text(
-                            t("调色板样式", "調色板樣式", "Palette style"),
-                            style = TextStyle(color = SuSub, fontSize = 12.sp),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        val styles = SuitePaletteStyle.entries
-                        styles.chunked(3).forEach { rowItems ->
-                            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                rowItems.forEach { style ->
-                                    SuiteSegButton(
-                                        text = style.label,
-                                        selected = suitePaletteStyle == style,
-                                        onClick = { suitePaletteStyle = style },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            t("颜色规格", "顏色規格", "Color spec"),
-                            style = TextStyle(color = SuSub, fontSize = 12.sp),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SuiteColorSpec.entries.forEach { spec ->
-                                SuiteSegButton(
-                                    text = spec.label,
-                                    selected = suiteColorSpec == spec,
-                                    onClick = { suiteColorSpec = spec },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                        if (suiteColorSpec == SuiteColorSpec.Spec2025 && !suitePaletteStyle.supportsSpec2025) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                t(
-                                    "该样式不支持 Spec 2025，当前自动使用 Spec 2021",
-                                    "該樣式不支援 Spec 2025，目前自動使用 Spec 2021",
-                                    "This style does not support Spec 2025; using Spec 2021 instead",
-                                ),
-                                style = TextStyle(color = SuSub, fontSize = 11.sp),
-                            )
-                        }
-                    }
-                }
+                HorizontalDivider(Modifier.padding(start = 16.dp))
+                val specs = SuiteColorSpec.entries
+                WindowDropdownPreference(
+                    items = specs.map { it.label },
+                    selectedIndex = suiteColorSpec.ordinal,
+                    title = t("颜色规格", "顏色規格", "Color spec"),
+                    summary = if (suiteColorSpec == SuiteColorSpec.Spec2025 && !suitePaletteStyle.supportsSpec2025) {
+                        t("该样式不支持 Spec 2025，当前自动使用 Spec 2021", "該樣式不支援 Spec 2025，目前自動使用 Spec 2021", "Style falls back to Spec 2021")
+                    } else null,
+                    onSelectedIndexChange = { idx -> suiteColorSpec = specs[idx] },
+                )
             }
 
             // ===== 玻璃与材质 =====
             SuiteGroup(t("玻璃与材质", "玻璃與材質", "Glass & material")) {
-                BasicComponent(
+                SwitchPreference(
+                    checked = GlassPrefs.enabledValue,
+                    onCheckedChange = { GlassPrefs.setEnabled(it) },
                     title = t("玻璃模糊", "玻璃模糊", "Glass blur"),
                     summary = t(
                         "顶栏渐进模糊 + 悬浮底栏真采样（Android 13+）",
                         "頂欄漸進模糊 + 懸浮底欄真採樣（Android 13+）",
                         "Progressive top bar + real backdrop-sampled floating bar (Android 13+)",
                     ),
-                    endActions = {
-                        SuiteSwitch(checked = GlassPrefs.enabledValue, onCheckedChange = { GlassPrefs.setEnabled(it) })
-                    },
                 )
                 AnimatedVisibility(
                     visible = GlassPrefs.enabledValue,
@@ -322,53 +286,27 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
 
             // ===== 交互 =====
             SuiteGroup(t("交互", "互動", "Interaction")) {
-                BasicComponent(
+                SwitchPreference(
+                    checked = suiteBackGesture,
+                    onCheckedChange = { suiteBackGesture = it },
                     title = t("页面滑动过渡", "頁面滑動過渡", "Slide transition"),
                     summary = t(
                         "二级页左右滑动进出；关闭则改为淡入淡出",
                         "二級頁左右滑動進出；關閉則改為淡入淡出",
                         "Push/pop slides horizontally; off = cross-fade",
                     ),
-                    endActions = {
-                        SuiteSwitch(checked = suiteBackGesture, onCheckedChange = { suiteBackGesture = it })
-                    },
                 )
             }
 
-            // ===== 语言 =====
-            var langExpanded by remember { mutableStateOf(false) }
+            // ===== 语言（官方下拉窗 + 原生选中态） =====
+            val langEntries = SuiteLang.entries
             SuiteGroup(t("语言", "語言", "Language")) {
-                BasicComponent(
+                WindowDropdownPreference(
+                    items = langEntries.map { it.label },
+                    selectedIndex = langEntries.indexOf(suiteLang).coerceAtLeast(0),
                     title = t("界面语言", "介面語言", "App language"),
-                    summary = suiteLang.label,
-                    endActions = { ExpandChevron(langExpanded) },
-                    onClick = { langExpanded = !langExpanded },
+                    onSelectedIndexChange = { idx -> suiteLang = langEntries[idx] },
                 )
-                AnimatedVisibility(
-                    visible = langExpanded,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    Column {
-                        HorizontalDivider(Modifier.padding(start = 16.dp))
-                        SuiteLang.entries.forEach { lang ->
-                            BasicComponent(
-                                title = lang.label,
-                                endActions = {
-                                    if (suiteLang == lang) {
-                                        Text(
-                                            text = "✓",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.primary,
-                                        )
-                                    }
-                                },
-                                onClick = { suiteLang = lang; langExpanded = false },
-                            )
-                        }
-                    }
-                }
             }
 
             // ===== 历史记录 =====
@@ -390,23 +328,19 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
             var cacheMsg by remember { mutableStateOf<String?>(null) }
             var clearingCache by remember { mutableStateOf(false) }
             SuiteGroup(t("隐私与缓存", "隱私與緩存", "Privacy & cache")) {
-                BasicComponent(
+                SwitchPreference(
+                    checked = vaultEnabled,
+                    onCheckedChange = { on ->
+                        com.setgo.tank.core.PasswordVault.setEnabled(ctx, on)
+                        vaultEnabled = on
+                        vaultMsg = if (on) null else t("已关闭密码记忆并清除已存密码", "已關閉密碼記憶並清除已存密碼", "Password memory disabled and cleared")
+                    },
                     title = t("记住上次密码", "記住上次密碼", "Remember last password"),
                     summary = t(
                         "用系统密钥库加密保存最近一次密码；关闭会立即清除已存密码",
                         "用系統金鑰庫加密儲存最近一次密碼；關閉會立即清除已存密碼",
                         "Stores last password encrypted with Android Keystore; turning off clears it",
                     ),
-                    endActions = {
-                        SuiteSwitch(
-                            checked = vaultEnabled,
-                            onCheckedChange = { on ->
-                                com.setgo.tank.core.PasswordVault.setEnabled(ctx, on)
-                                vaultEnabled = on
-                                vaultMsg = if (on) null else t("已关闭密码记忆并清除已存密码", "已關閉密碼記憶並清除已存密碼", "Password memory disabled and cleared")
-                            }
-                        )
-                    }
                 )
                 HorizontalDivider(Modifier.padding(start = 16.dp))
                 BasicComponent(
@@ -525,7 +459,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
 private fun ThemeSummaryCard() {
     // suiteAccent 是 AppTheme 的动画值：换色/染色时这张卡会跟着逐帧「化」过去
     val seed = suiteAccent
-    val accent = SuiteAccent.fromSeed(seed, dark = false)
+    val accent = SuiteAccent.fromSeed(seed, dark = suiteDark)
     Card(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
@@ -856,22 +790,22 @@ private fun ColorPickerPanel() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("#", style = TextStyle(color = SuSub, fontSize = 14.sp, fontWeight = FontWeight.Medium))
             Spacer(Modifier.width(6.dp))
-            TextField(
-                value = hexText,
-                onValueChange = { raw ->
-                    val clean = raw.filter { it.isDigit() || it.lowercaseChar() in 'a'..'f' }.uppercase().take(6)
-                    hexText = clean
-                    if (clean.length == 6) {
-                        clean.toLongOrNull(16)?.let { v ->
-                            val c = Color(0xFF000000L.toInt() or v.toInt())
-                            val hsv = colorToHsv(c)
-                            hue = hsv[0]; sat = hsv[1]; bri = hsv[2]
-                            suiteMonet = false
-                            suiteAccentSeed = c
-                        }
+            val hexState = rememberSyncedTextFieldState(hexText) { raw ->
+                val clean = raw.filter { it.isDigit() || it.lowercaseChar() in 'a'..'f' }.uppercase().take(6)
+                hexText = clean
+                if (clean.length == 6) {
+                    clean.toLongOrNull(16)?.let { v ->
+                        val c = Color(0xFF000000L.toInt() or v.toInt())
+                        val hsv = colorToHsv(c)
+                        hue = hsv[0]; sat = hsv[1]; bri = hsv[2]
+                        suiteMonet = false
+                        suiteAccentSeed = c
                     }
-                },
-                singleLine = true,
+                }
+            }
+            TextField(
+                state = hexState,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 label = "3482FF",
                 useLabelAsPlaceholder = true,
                 textStyle = TextStyle(color = SuTitle, fontSize = 14.sp, fontWeight = FontWeight.Medium),
