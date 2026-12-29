@@ -240,27 +240,12 @@ fun SuiteAppShell() {
     val layers = stack.toList()
     val mainLayerVisible = topEntry.route == Route.Main || under?.route == Route.Main
 
-    val scrimProgress = when {
-        gestureCommitting -> (1f - gestureCommit).coerceIn(0f, 1f)
-        gestureProgress >= 0f -> 1f - backSpread(gestureProgress)
-        under != null -> pushProgress.value.coerceIn(0f, 1f)
-        else -> 0f
-    }
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
         layers.forEachIndexed { index, entry ->
             val isTop = index == layers.lastIndex
             val isUnder = entry.id == under?.id
-            if (isTop && layers.size > 1 && under != null && scrimProgress > 0.001f) {
-                key("scrim") {
-                    // push 遮罩：下层压暗到 0.28 灰度；跟手 / 提交 / 退场时随卡片推开程度淡出
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.28f * scrimProgress)),
-                    )
-                }
-            }
+
             key(entry.id) {
                 Box(
                     Modifier

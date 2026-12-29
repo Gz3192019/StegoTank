@@ -4,6 +4,17 @@
 
 ---
 
+## v1.0.61（测试版 · 2026-12-30）
+
+优化：
+- 全部去掉预测性返回时的黑色阴影压暗遮罩，缩小滑出时露出的上一页保持原亮度不再变暗；推入新页面时的底层压暗也一并去掉（跟手缩放、推开位移与返回状态保留均不变）
+
+---
+
+Optimizations:
+- Removed the black scrim overlay during predictive back (and page push); the previous page now stays at full brightness while the top card shrinks and slides away, with gesture geometry and state retention unchanged
+---
+
 ## v1.0.60（测试版 · 2026-12-30）
 
 删除：

@@ -35,7 +35,7 @@ UI 组件基于 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miu
 
 - 包名：`com.setgo.tank`
 - 应用名：StegoTank
-- 当前版本：`v1.0.60`（versionCode 136，release + R8；移除首页收藏与五角星，保留最近使用和搜索）
+- 当前版本：`v1.0.61`（versionCode 137，release + R8；去除预测性返回黑色压暗遮罩，返回露出原亮度上一页）
 - 正式版：`v1.0.7`（versionCode 83）
 - 更新日志见 [Releases](https://github.com/Gz3192019/StegoTank/releases)
 

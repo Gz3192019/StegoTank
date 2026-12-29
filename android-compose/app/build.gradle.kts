@@ -36,8 +36,9 @@ android {
         // 135 / v1.0.59：主题放开深色模式（浅色/深色/跟随系统三档）；分段条全换官方 TabRowWithContour 滑动动画；
         // 输入框全迁新版 TextFieldState API；开关/下拉换官方 SwitchPreference、WindowDropdownPreference（引入 miuix-preference）。
         // 136 / v1.0.60：移除首页功能收藏分组与行内五角星（功能不多无需收藏），行尾回归官方跳转箭头；保留最近使用与搜索。
-        versionCode = 136
-        versionName = "v1.0.60"
+        // 137 / v1.0.61：全部移除预测性返回/页面推入时的底层黑色压暗遮罩（scrim），返回滑出时上一页原亮度直出；手势几何与状态保留逻辑不变。
+        versionCode = 137
+        versionName = "v1.0.61"
         ndk {
             abiFilters += "arm64-v8a"
         }
