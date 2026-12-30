@@ -28,6 +28,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Document
+import top.yukonga.miuix.kmp.icon.symbol.Extract
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Photos
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
@@ -38,6 +39,7 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,13 +67,20 @@ import com.setgo.tank.ui.LocalSuiteTopInset
 
 /** 隐写检测二级页：只作"判断提示"，不保证精确。 */
 @Composable
-fun DetectScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
+fun DetectScreen(
+    onBack: () -> Unit,
+    onOpenHistory: () -> Unit = {},
+    loadPath: String? = null,
+    autoExtract: Boolean = false,
+    onOpenExtract: (String, String) -> Unit = { _, _ -> },
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
-    var imgBmp by remember { mutableStateOf<Bitmap?>(null) }
-    var imgBmpFull by remember { mutableStateOf<Bitmap?>(null) } // 原尺寸副本：RAC 是像素级 8x8 网格调制，缩放/降采样会破坏网格对齐导致漏检
+    var imgBmp by remember { mutableStateOf<Bitmap?>(null) }            // 显示用预览（≤2048），不再常驻第二份全尺寸位图
+    var imgSource by remember { mutableStateOf<String?>(null) }         // 原图来源：content:// / file:// / 本地路径，分析时再按需全尺寸解码
+    var imgDims by remember { mutableStateOf("") }                      // 原图宽高（只读 bounds，不解码像素）
     var rawBytes by remember { mutableStateOf<ByteArray?>(null) }
     var isJpeg by remember { mutableStateOf(false) }
     var isLossy by remember { mutableStateOf(false) } // JPEG/WEBP 等有损格式：8x8 块效应是压缩伪影，不做 RAC 判定
@@ -86,44 +95,6 @@ fun DetectScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
     var batchItems by remember { mutableStateOf<List<BatchDetectItem>>(emptyList()) }
     var batchStatus by remember { mutableStateOf("") }
 
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            try {
-                val bmp = withContext(Dispatchers.Default) { TuyinImages.decodeKeepAlpha(context, uri, 2048) }
-                // 检测分析用原尺寸（≤4096 长边不缩放）：双线性缩放会抹平 RAC 的 8x8 网格调制痕迹
-                val bmpFull = withContext(Dispatchers.Default) { TuyinImages.decodeKeepAlpha(context, uri, 0) }
-                val bytes = withContext(Dispatchers.Default) {
-                    try {
-                        val bos = java.io.ByteArrayOutputStream()
-                        val input = context.contentResolver.openInputStream(uri)
-                        if (input != null) {
-                            val buf = ByteArray(8192)
-                            while (bos.size() < 12 * 1024 * 1024) {
-                                val r = input.read(buf)
-                                if (r < 0) break
-                                bos.write(buf, 0, r)
-                            }
-                            input.close()
-                        }
-                        bos.toByteArray()
-                    } catch (e: Exception) { null }
-                }
-                imgBmp = bmp
-                imgBmpFull = bmpFull
-                rawBytes = bytes
-                val lossy = bytes != null && isLossyFormat(bytes)
-                isJpeg = bytes != null && bytes.size > 3 &&
-                    (bytes[0].toInt() and 0xFF) == 0xFF &&
-                    (bytes[1].toInt() and 0xFF) == 0xD8 &&
-                    (bytes[2].toInt() and 0xFF) == 0xFF
-                isLossy = lossy
-                result = null
-                dctResult = null
-                containerHit = null
-            } catch (e: Exception) { status = t("读取图片失败：", "讀取圖片失敗：", "Failed to read image: ") + e.message }
-        }
-    }
-
     val pickBatch = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris: List<Uri> ->
         if (uris.isNotEmpty()) scope.launch {
             batchBusy = true
@@ -135,6 +106,7 @@ fun DetectScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                     }
                 }
                 batchItems = list
+                if (list.isNotEmpty()) com.setgo.tank.core.UnifiedHistory.add(context, "detect", "detect", null)
                 batchStatus = if (list.isEmpty()) t("没有可分析的图片", "沒有可分析的圖片", "No readable images")
                 else t("已完成 ", "已完成 ", "Analyzed ") + list.size + t(" 张图片", " 張圖片", " image(s)")
             } catch (e: Exception) {
@@ -165,11 +137,22 @@ fun DetectScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
     }
 
     fun runDetect() {
-        val bmp = imgBmpFull ?: imgBmp ?: return
+        val source = imgSource
+        val preview = imgBmp
+        if ((source == null && preview == null) || analyzing) return
         scope.launch {
             analyzing = true
             status = t("正在分析…", "正在分析…", "Analyzing…")
+            var full: Bitmap? = null
             try {
+                // 分析用原尺寸（≤4096 长边不缩放）：双线性缩放会抹平 RAC 的 8x8 网格调制痕迹；
+                // 只在分析期间按需解码，用完立即回收，避免页面常驻占两份大图
+                full = source?.let {
+                    withContext(Dispatchers.Default) {
+                        runCatching { TuyinImages.decodeSourceFull(context, it) }.getOrNull()
+                    }
+                }
+                val bmp = full ?: preview ?: return@launch
                 val r = withContext(Dispatchers.Default) { StegDetect.analyze(bmp, isLossy) }
                 result = r
                 val bytes = rawBytes
@@ -184,13 +167,63 @@ fun DetectScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                         } catch (e: Exception) { null }
                     }
                 } else null
+                com.setgo.tank.core.UnifiedHistory.add(context, "detect", "detect", preview)
                 status = ""
             } catch (e: Exception) {
                 status = t("分析失败：", "分析失敗：", "Failed: ") + e.message
             } finally {
+                if (full != null && full !== preview) runCatching { full.recycle() }
                 analyzing = false
             }
         }
+    }
+
+    // 载入待检测图片：只解一份 ≤2048 预览；原图来源留给 runDetect 按需全尺寸解码
+    suspend fun loadDetectSource(source: String, autoRun: Boolean) {
+        try {
+            val loaded = withContext(Dispatchers.Default) {
+                val preview = TuyinImages.decodeSource(context, source, 2048)
+                if (preview == null) return@withContext null
+                val size = TuyinImages.imageSizeSource(context, source)
+                val bytes = TuyinImages.readSourceBytes(context, source, 12 * 1024 * 1024)
+                DetectLoaded(preview, size, bytes)
+            }
+            if (loaded == null) {
+                status = t("读取图片失败", "讀取圖片失敗", "Failed to read image")
+                return
+            }
+            imgBmp = loaded.preview
+            imgSource = source
+            imgDims = loaded.size?.let { "${it[0]}×${it[1]}" }
+                ?: "${loaded.preview.width}×${loaded.preview.height}"
+            rawBytes = loaded.bytes
+            val bytes = loaded.bytes
+            val lossy = bytes != null && isLossyFormat(bytes)
+            isJpeg = bytes != null && bytes.size > 3 &&
+                (bytes[0].toInt() and 0xFF) == 0xFF &&
+                (bytes[1].toInt() and 0xFF) == 0xD8 &&
+                (bytes[2].toInt() and 0xFF) == 0xFF
+            isLossy = lossy
+            result = null
+            dctResult = null
+            containerHit = null
+            status = ""
+            if (autoRun) runDetect()
+        } catch (e: Exception) {
+            status = t("读取图片失败：", "讀取圖片失敗：", "Failed to read image: ") + e.message
+        }
+    }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            loadDetectSource(uri.toString(), autoRun = false)
+        }
+    }
+
+    // 分享接图 / 检测跳转：载入后按需自动开始分析（历史记录打开只载图，不自动跑）
+    LaunchedEffect(loadPath, autoExtract) {
+        val p = loadPath
+        if (!p.isNullOrBlank()) loadDetectSource(p, autoRun = autoExtract)
     }
 
 SuiteImmersivePage(
@@ -230,7 +263,7 @@ SuiteImmersivePage(
                 accent = Color(0xFF10B981),
                 required = true,
                 onClear = {
-                    imgBmp = null; imgBmpFull = null; rawBytes = null
+                    imgBmp = null; imgSource = null; imgDims = ""; rawBytes = null
                     result = null; dctResult = null; containerHit = null; status = ""
                 }
             )
@@ -241,7 +274,7 @@ SuiteImmersivePage(
                     isLossy -> t("有损格式", "有損格式", "Lossy")
                     else -> t("无损图片", "無損圖片", "Lossless")
                 }
-                val dims = imgBmpFull?.let { "${it.width}×${it.height}" } ?: imgBmp?.let { "${it.width}×${it.height}" } ?: ""
+                val dims = imgDims.ifBlank { imgBmp?.let { "${it.width}×${it.height}" } ?: "" }
                 FeatureNote(
                     text = dims + " · " + fmt + (rawBytes?.let { " · " + formatSize(it.size) } ?: ""),
                     icon = MiuixIcons.Symbol.Photos,
@@ -417,6 +450,24 @@ SuiteImmersivePage(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                // 一键去对应模块提取：把当前原图来源直接带过去并自动切到提取模式
+                val extractSrc = imgSource
+                if (extractSrc != null) {
+                    val targets = buildList {
+                        if (hit != null) add("tujia" to t("去图夹提取文件", "去圖夾提取檔案", "Extract files with Tujia"))
+                        if (r.hasMagic) add("lsb" to t("去 LSB 提取内容", "去 LSB 提取內容", "Extract payload with LSB"))
+                        if (r.racStrong) add("rac" to t("去 RAC 提取图片", "去 RAC 提取圖片", "Extract image with RAC"))
+                    }
+                    targets.forEach { (mod, label) ->
+                        FeatureSecondaryButton(
+                            text = label,
+                            icon = MiuixIcons.Symbol.Extract,
+                            onClick = { onOpenExtract(mod, extractSrc) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
                 FeatureSecondaryButton(
                     text = t("重新检测", "重新檢測", "Re-analyze"),
                     icon = MiuixIcons.Symbol.Refresh,
@@ -561,6 +612,9 @@ private fun detectBadge(r: StegDetect.Result, dctP: Float? = null, hit: TujiaTan
     else -> Pair(t("未发现", "未發現", "None"), SuSuccess)
 }
 
+/** 隐写检测单张载入结果（预览图 + 原图尺寸 + 原始字节） */
+private data class DetectLoaded(val preview: Bitmap, val size: IntArray?, val bytes: ByteArray?)
+
 /** 批量检测单条结果 */
 private data class BatchDetectItem(
     val name: String,
@@ -588,19 +642,23 @@ private fun readUriBytes(context: Context, uri: Uri, maxBytes: Int = 12 * 1024 *
 private fun analyzeUriForBatch(context: Context, uri: Uri, index: Int): BatchDetectItem {
     val bmp = TuyinImages.decodeKeepAlpha(context, uri, 0)
         ?: throw IllegalStateException("decode failed")
-    val bytes = readUriBytes(context, uri)
-    val lossy = bytes != null && isLossyFormat(bytes)
-    val isJpeg = bytes != null && bytes.size > 3 &&
-        (bytes[0].toInt() and 0xFF) == 0xFF &&
-        (bytes[1].toInt() and 0xFF) == 0xD8 &&
-        (bytes[2].toInt() and 0xFF) == 0xFF
-    val r = StegDetect.analyze(bmp, lossy)
-    val hit = bytes?.let { runCatching { TujiaTank.inspectContainer(it) }.getOrNull() }
-    val dct = if (isJpeg && bytes != null) {
-        runCatching { StegDetect.dctChiSquare(JpegTank.parseCoeffs(bytes, 16384)) }.getOrNull()
-    } else null
-    val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "image_${index + 1}"
-    return BatchDetectItem(name, r, dct, hit, detectLevel(r, dct?.pMax, hit))
+    try {
+        val bytes = readUriBytes(context, uri)
+        val lossy = bytes != null && isLossyFormat(bytes)
+        val isJpeg = bytes != null && bytes.size > 3 &&
+            (bytes[0].toInt() and 0xFF) == 0xFF &&
+            (bytes[1].toInt() and 0xFF) == 0xD8 &&
+            (bytes[2].toInt() and 0xFF) == 0xFF
+        val r = StegDetect.analyze(bmp, lossy)
+        val hit = bytes?.let { runCatching { TujiaTank.inspectContainer(it) }.getOrNull() }
+        val dct = if (isJpeg && bytes != null) {
+            runCatching { StegDetect.dctChiSquare(JpegTank.parseCoeffs(bytes, 16384)) }.getOrNull()
+        } else null
+        val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "image_${index + 1}"
+        return BatchDetectItem(name, r, dct, hit, detectLevel(r, dct?.pMax, hit))
+    } finally {
+        runCatching { bmp.recycle() }
+    }
 }
 
 private fun reportVerdict(level: Int, hit: TujiaTank.ContainerHit?): String = when (level) {

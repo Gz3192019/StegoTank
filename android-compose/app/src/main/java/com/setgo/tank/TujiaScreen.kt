@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.setgo.tank.core.PasswordVault
 import com.setgo.tank.core.TujiaTank
+import com.setgo.tank.core.TuyinImages
 import com.setgo.tank.core.TujiaWeb
 import com.setgo.tank.core.UnifiedHistory
 import com.setgo.tank.ui.LocalSuiteTopInset
@@ -107,7 +108,7 @@ private val TjRed get() = SuDanger
  * 不再依赖 WebView 与在线网页；格式与 tujiapro.com 前端保持互通。
  */
 @Composable
-fun TujiaScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: String? = null) {
+fun TujiaScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: String? = null, autoExtract: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -146,20 +147,28 @@ fun TujiaScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: St
     // 打包 / 解包切换后回到页首
     rememberFeatureModeScrollReset(mode, scrollState)
 
-    // 从历史记录载入缩略图作为封面
-    LaunchedEffect(loadPath) {
-        val p = loadPath ?: return@LaunchedEffect
-        if (p.isBlank()) return@LaunchedEffect
-        runCatching {
+    // 历史记录跳转 / 检测一键去提取 / 分享接图：支持本地路径与 content:// 来源
+    LaunchedEffect(loadPath, autoExtract) {
+        val p = loadPath
+        if (p.isNullOrBlank()) return@LaunchedEffect
+        val loaded = runCatching {
             withContext(Dispatchers.IO) {
-                val f = File(p)
-                if (f.exists() && f.isFile) {
-                    val bytes = f.readBytes()
-                    val bmp = decodeOriented(bytes)
-                    Triple(bytes, bmp, f.name)
-                } else null
+                val bytes = TuyinImages.readSourceBytes(context, p, MAX_IMAGE_READ.toInt()) ?: return@withContext null
+                val bmp = decodeOriented(bytes)
+                val name = p.substringAfterLast('/').substringAfterLast(':', "tujia_image").ifBlank { "tujia_image" }
+                Triple(bytes, bmp, name)
             }
-        }.getOrNull()?.let { loaded ->
+        }.getOrNull() ?: return@LaunchedEffect
+        if (autoExtract) {
+            stegoBytes = loaded.first
+            stegoBmp = loaded.second
+            stegoName = loaded.third
+            extracted = emptyList()
+            expandedIndex = -1
+            mode = false
+            extractStatus = t("已载入待提取图片，输入密码（如有）后点提取", "已載入待提取圖片，輸入密碼（如有）後點提取", "Image loaded — enter password if any, then extract")
+            extractIsError = false
+        } else {
             coverBytes = loaded.first
             coverBmp = loaded.second
             coverName = loaded.third

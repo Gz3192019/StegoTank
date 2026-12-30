@@ -16,6 +16,7 @@ import android.provider.MediaStore;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -101,6 +102,73 @@ public final class TuyinImages {
             opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
             opts.inSampleSize = sample;
             return BitmapFactory.decodeFile(path, opts);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** 统一按「来源」解码：支持 content://、file:// 与本地绝对路径；targetLong>0 按上限缩放，0 用 MAX_LONG。 */
+    public static Bitmap decodeSource(Context ctx, String source, int targetLong) {
+        if (source == null || source.isEmpty()) return null;
+        try {
+            if (source.startsWith("content://") || source.startsWith("file://")) {
+                return decodeKeepAlpha(ctx, Uri.parse(source), targetLong);
+            }
+            return decodeFileScaled(source, targetLong > 0 ? targetLong : MAX_LONG);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** 全尺寸解码（隐写检测分析用）：content:// / file:// 走 decodeKeepAlpha(0)，本地路径走 BitmapFactory。 */
+    public static Bitmap decodeSourceFull(Context ctx, String source) {
+        if (source == null || source.isEmpty()) return null;
+        try {
+            if (source.startsWith("content://") || source.startsWith("file://")) {
+                return decodeKeepAlpha(ctx, Uri.parse(source), 0);
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            return BitmapFactory.decodeFile(source, opts);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** 只读尺寸（不解码像素），支持 content://、file:// 与本地路径；失败返回 null。 */
+    public static int[] imageSizeSource(Context ctx, String source) {
+        if (source == null || source.isEmpty()) return null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            if (source.startsWith("content://") || source.startsWith("file://")) {
+                try (InputStream is = ctx.getContentResolver().openInputStream(Uri.parse(source))) {
+                    BitmapFactory.decodeStream(is, null, bounds);
+                }
+            } else {
+                BitmapFactory.decodeFile(source, bounds);
+            }
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) return new int[]{bounds.outWidth, bounds.outHeight};
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    /** 按来源读取原始字节（图夹提取等需要原始文件字节的场景），最多读 limit 字节，超限或失败返回 null。 */
+    public static byte[] readSourceBytes(Context ctx, String source, int limit) {
+        if (source == null || source.isEmpty()) return null;
+        try (InputStream is = source.startsWith("content://") || source.startsWith("file://")
+                ? ctx.getContentResolver().openInputStream(Uri.parse(source))
+                : new FileInputStream(source)) {
+            if (is == null) return null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n, total = 0;
+            while ((n = is.read(buf)) > 0) {
+                total += n;
+                if (total > limit) return null;
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
         } catch (Throwable e) {
             return null;
         }

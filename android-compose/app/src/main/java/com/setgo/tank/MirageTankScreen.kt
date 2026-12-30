@@ -78,13 +78,19 @@ fun MirageTankScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPat
     var backBmp by remember { mutableStateOf<Bitmap?>(null) }
     var resultBmp by remember { mutableStateOf<Bitmap?>(null) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
-    var previewWhite by remember { mutableStateOf(true) }
-    var backMix by remember { mutableIntStateOf(50) }      // 里图混合权重 0-100
-    var frontGain by remember { mutableIntStateOf(100) }   // 表图亮度 50-200 -> /100
-    var frontDesat by remember { mutableIntStateOf(0) }    // 表图去色 0-100
-    var backGain by remember { mutableIntStateOf(100) }    // 里图亮度 50-200 -> /100
-    var backDesat by remember { mutableIntStateOf(0) }     // 里图去色 0-100
+    var previewWhite by remember { mutableStateOf(com.setgo.tank.core.ModulePrefs.getBoolean("phantom_preview_white", true)) }
+    var backMix by remember { mutableIntStateOf(com.setgo.tank.core.ModulePrefs.getInt("phantom_back_mix", 50)) }      // 里图混合权重 0-100
+    var frontGain by remember { mutableIntStateOf(com.setgo.tank.core.ModulePrefs.getInt("phantom_front_gain", 100)) }   // 表图亮度 50-200 -> /100
+    var frontDesat by remember { mutableIntStateOf(com.setgo.tank.core.ModulePrefs.getInt("phantom_front_desat", 0)) }    // 表图去色 0-100
+    var backGain by remember { mutableIntStateOf(com.setgo.tank.core.ModulePrefs.getInt("phantom_back_gain", 100)) }    // 里图亮度 50-200 -> /100
+    var backDesat by remember { mutableIntStateOf(com.setgo.tank.core.ModulePrefs.getInt("phantom_back_desat", 0)) }     // 里图去色 0-100
     var outScale by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(previewWhite) { com.setgo.tank.core.ModulePrefs.setBoolean("phantom_preview_white", previewWhite) }
+    LaunchedEffect(backMix) { com.setgo.tank.core.ModulePrefs.setInt("phantom_back_mix", backMix) }
+    LaunchedEffect(frontGain) { com.setgo.tank.core.ModulePrefs.setInt("phantom_front_gain", frontGain) }
+    LaunchedEffect(frontDesat) { com.setgo.tank.core.ModulePrefs.setInt("phantom_front_desat", frontDesat) }
+    LaunchedEffect(backGain) { com.setgo.tank.core.ModulePrefs.setInt("phantom_back_gain", backGain) }
+    LaunchedEffect(backDesat) { com.setgo.tank.core.ModulePrefs.setInt("phantom_back_desat", backDesat) }
     var status by remember { mutableStateOf("") }
     var previewJob by remember { mutableStateOf<Job?>(null) }
     val scrollState = rememberScrollState()

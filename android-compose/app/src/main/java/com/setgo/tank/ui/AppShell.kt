@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,13 +39,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.setgo.tank.BuildConfig
 import com.setgo.tank.ChatScreen
 import com.setgo.tank.ChatWebActivity
 import com.setgo.tank.FeatureScreen
 import com.setgo.tank.HistoryScreen
 import com.setgo.tank.MainTab
 import com.setgo.tank.SettingsScreen
+import com.setgo.tank.ShareIntake
 import com.setgo.tank.core.CrashLog
+import com.setgo.tank.core.UpdateCenter
 import com.setgo.tank.features
 import com.setgo.tank.navigation.Route
 import com.setgo.tank.navigation.decodeRoute
@@ -100,12 +104,10 @@ fun SuiteAppShell() {
     val rawBackdrop = rememberGlassBackdrop(colors.background)
     val backdrop = if (GlassPrefs.enabledValue) rawBackdrop else null
 
-    val navItems = remember(com.setgo.tank.suiteLang) {
-        listOf(
-            SuiteNavItem(t("功能", "功能", "Features"), MiuixIcons.Symbol.HomeButton),
-            SuiteNavItem(t("关于", "關於", "About"), MiuixIcons.Symbol.Info),
-        )
-    }
+    val navItems = listOf(
+        SuiteNavItem(t("功能", "功能", "Features"), MiuixIcons.Symbol.HomeButton),
+        SuiteNavItem(t("关于", "關於", "About"), MiuixIcons.Symbol.Info, badge = UpdateCenter.hasUpdate),
+    )
     val onNavSelect: (Int) -> Unit = { index ->
         tab = if (index == 0) MainTab.Features else MainTab.About
     }
@@ -176,6 +178,27 @@ fun SuiteAppShell() {
                 animating = false
             }
         }
+    }
+
+    // 启动静默检查更新（设置可关）：发现新版本时关于页红点 + 自动弹一次更新弹窗
+    LaunchedEffect(Unit) {
+        if (UpdateCenter.autoCheck) {
+            runCatching { UpdateCenter.check(BuildConfig.VERSION_NAME, startup = true) }
+        }
+    }
+
+    // 外部分享接图 / 快捷方式深链：等转场空闲后推入对应页面并清空待办
+    LaunchedEffect(ShareIntake.pendingPath, animating) {
+        val p = ShareIntake.pendingPath ?: return@LaunchedEffect
+        if (animating || gestureProgress >= 0f) return@LaunchedEffect
+        ShareIntake.pendingPath = null
+        push(Route.Feature("detect", loadPath = p, autoExtract = true))
+    }
+    LaunchedEffect(ShareIntake.pendingFeature, animating) {
+        val id = ShareIntake.pendingFeature ?: return@LaunchedEffect
+        if (animating || gestureProgress >= 0f) return@LaunchedEffect
+        ShareIntake.pendingFeature = null
+        if (features.any { it.id == id }) push(Route.Feature(id))
     }
 
     // 返回键：Android 14+ 用预测性返回进度流；低版本退回普通 BackHandler。
@@ -421,7 +444,11 @@ fun SuiteAppShell() {
                                         onBack = pop,
                                         onOpenHistory = { push(Route.History) },
                                         onOpenChat = { push(Route.Chat) },
-                                        loadPath = route.loadPath
+                                        loadPath = route.loadPath,
+                                        autoExtract = route.autoExtract,
+                                        onOpenExtract = { mod, src ->
+                                            push(Route.Feature(mod, loadPath = src, autoExtract = true))
+                                        },
                                     )
                                 }
                             }

@@ -4,6 +4,45 @@
 
 ---
 
+## v1.0.63（测试版 · 2026-12-30）
+
+优化：
+- LSB 容量估算挪到后台计算，输入文字或选文件时不再卡顿
+- 历史记录改为后台异步写盘并扩到 50 条，补齐 JPEG、文本、批量处理与隐写检测记录
+- 隐写检测页不再常驻两份大图，分析时按需解码原尺寸、用完即回收
+- 图夹核心协议补上单元测试，CI 构建前自动跑单测
+
+增加：
+- 从系统分享面板把图片发到 StegoTank，直接进入隐写检测并自动分析
+- 检测结果可一键跳到对应模块（图夹 / LSB / RAC）并自动切到提取
+- 各模块记住上次参数（位数、模式、算法档、RAC 质量与增强档位、幻影/光棱参数等）
+- 桌面长按应用图标快捷方式：LSB 嵌入、隐写检测、图片混淆
+- 启动时静默检查更新，有新版本时底栏「关于」显示红点并弹窗，设置页可关闭
+- 随机密码按钮、全屏看图双指缩放与双击放大、自适应图标（含 monochrome 主题图标）
+
+删除：
+- 清理已废弃的 LsbHistory
+
+---
+
+Optimizations:
+- Moved LSB capacity estimation to a background calculation so typing or picking files no longer stutters
+- Unified history now saves asynchronously, keeps 50 entries and records JPEG, text, batch and detect actions
+- Detect screen no longer keeps a second full-size bitmap in memory; decodes at original size only while analyzing and recycles right after
+- Added unit tests for the Tujia core protocol; CI runs unit tests before building
+
+Added:
+- Share images from the system share sheet straight into Stego Detect with auto-analysis
+- One-tap jump from detect results to Tujia / LSB / RAC extract
+- Modules remember last-used options (bit depth, mode, algorithm, RAC quality/enhance tiers, phantom/prism params, etc.)
+- App shortcuts on long-press: LSB Encode, Stego Detect, Image Scramble
+- Silent update check at launch with a dot on About and a dialog; can be turned off in Settings
+- Random password button, pinch/double-tap zoom in fullscreen viewer, adaptive icon with monochrome layer
+
+Removed:
+- Cleaned up the obsolete LsbHistory
+---
+
 ## v1.0.62（测试版 · 2026-12-30）
 
 优化：

@@ -107,7 +107,13 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
     val scrollState = rememberScrollState()
     val accent = Color(0xFF0EA5A4)
 
-    var mode by remember { mutableStateOf(BatchMode.LSB) }
+    var mode by remember {
+        mutableStateOf(
+            runCatching {
+                BatchMode.valueOf(com.setgo.tank.core.ModulePrefs.getString("batch_mode", BatchMode.LSB.name))
+            }.getOrDefault(BatchMode.LSB)
+        )
+    }
     var tasks by remember { mutableStateOf<List<BatchTask>>(emptyList()) }
     var picking by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
@@ -121,10 +127,18 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
     var fileBytes by remember { mutableStateOf<ByteArray?>(null) }
     var fileName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var bitMode by remember { mutableStateOf(0) } // 0 = 低 2 位，1 = 低 1 位
+    var bitMode by remember { mutableStateOf(com.setgo.tank.core.ModulePrefs.getInt("batch_bit_mode", 0)) } // 0 = 低 2 位，1 = 低 1 位
 
     // 图片混淆
-    var algo by remember { mutableStateOf(SuiteEngines.ScrambleAlgo.Tomato) }
+    var algo by remember {
+        mutableStateOf(
+            runCatching {
+                SuiteEngines.ScrambleAlgo.valueOf(
+                    com.setgo.tank.core.ModulePrefs.getString("batch_algo", SuiteEngines.ScrambleAlgo.Tomato.name)
+                )
+            }.getOrDefault(SuiteEngines.ScrambleAlgo.Tomato)
+        )
+    }
     var scrambleKey by remember { mutableStateOf("1") }
     var scrambleReverse by remember { mutableStateOf(false) }
 
@@ -246,6 +260,11 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
         queueJob = scope.launch {
             var ok = 0
             var bad = 0
+            var firstOutThumb: Bitmap? = null
+            val historyAction = when (runMode) {
+                BatchMode.LSB, BatchMode.JPEG -> "encode"
+                BatchMode.SCRAMBLE -> if (runReverse) "restore" else "scramble"
+            }
             try {
                 snapshot.forEachIndexed { index, task ->
                     ensureActive()
@@ -271,6 +290,7 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                             )
                         }
                         ok++
+                        if (firstOutThumb == null) firstOutThumb = outThumb
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -284,7 +304,10 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                 } else {
                     t("队列完成：成功 ", "佇列完成：成功 ", "Queue done: ") + "$ok" + t(" 张 · 失败 ", " 張 · 失敗 ", " · failed ") + "$bad" + t(" 张", " 張", "")
                 }
-                if (ok > 0) runCatching { PasswordVault.save(context, runPassword) }
+                if (ok > 0) {
+                    runCatching { PasswordVault.save(context, runPassword) }
+                    com.setgo.tank.core.UnifiedHistory.add(context, "batch", historyAction, firstOutThumb)
+                }
             } catch (e: CancellationException) {
                 tasks = tasks.map {
                     if (it.state == BatchState.RUNNING) it.copy(state = BatchState.WAITING, message = t("已取消", "已取消", "Cancelled"))
@@ -318,6 +341,7 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                 count
             }
             status = t("已保存 ", "已儲存 ", "Saved ") + "$ok/${ready.size}" + t(" 张到相册（Pictures/图隐）", " 張到相冊（Pictures/圖隱）", " to Pictures/图隐")
+            if (ok > 0) com.setgo.tank.core.UnifiedHistory.add(context, "batch", "save", ready.firstOrNull()?.thumb)
             saving = false
         }
     }
@@ -362,6 +386,7 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                         onSelect = { idx ->
                             if (!running && idx != mode.ordinal) {
                                 mode = BatchMode.entries[idx]
+                                com.setgo.tank.core.ModulePrefs.setString("batch_mode", mode.name)
                                 clearOutputs()
                                 status = ""
                             }
@@ -522,7 +547,12 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                             FeatureSegmented(
                                 options = listOf(t("低 2 位 · 容量大", "低 2 位 · 容量大", "2-bit · larger"), t("低 1 位 · 更隐蔽", "低 1 位 · 更隱蔽", "1-bit · subtler")),
                                 selected = bitMode,
-                                onSelect = { if (!running) bitMode = it }
+                                onSelect = {
+                                    if (!running) {
+                                        bitMode = it
+                                        com.setgo.tank.core.ModulePrefs.setInt("batch_bit_mode", bitMode)
+                                    }
+                                }
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -564,6 +594,7 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                                 if (!running) {
                                     val a = SuiteEngines.ScrambleAlgo.entries[idx]
                                     algo = a
+                                    com.setgo.tank.core.ModulePrefs.setString("batch_algo", a.name)
                                     scrambleKey = when (a) {
                                         SuiteEngines.ScrambleAlgo.PicEncryptRow,
                                         SuiteEngines.ScrambleAlgo.PicEncryptRowColumn -> "0.168437"

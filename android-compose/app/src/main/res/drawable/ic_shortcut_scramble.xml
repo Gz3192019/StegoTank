@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF7A00" android:pathData="M54,54m-48,0a48,48 0,1 1,96 0a48,48 0,1 1,-96 0"/>
+    <!-- 置乱方块（图片混淆） -->
+    <group android:pivotX="54" android:pivotY="54" android:rotation="18">
+        <path android:fillColor="#FFFFFF" android:pathData="M34,34h16v16h-16z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M54,34h16v16h-16z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M54,54h16v16h-16z"/>
+        <path android:fillColor="#FFE3C2" android:pathData="M34,54h16v16h-16z"/>
+    </group>
+</vector>

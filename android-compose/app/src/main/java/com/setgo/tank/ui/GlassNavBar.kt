@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -59,8 +60,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** 玻璃底栏一项。 */
-data class SuiteNavItem(val label: String, val icon: VariableSymbol)
+/** 玻璃底栏一项；badge=true 时图标右上角显示红点（如「关于」有新版本）。 */
+data class SuiteNavItem(val label: String, val icon: VariableSymbol, val badge: Boolean = false)
 
 /** 指示块前缘弹簧（damping 0.7 / response 0.4s），照 miuix-glass GlassMotion。 */
 private fun <T> leadingSpring(): SpringSpec<T> = folmeSpring(damping = 0.7f, response = 0.4f)
@@ -305,12 +306,24 @@ fun SuiteGlassNavBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(
-                        painter = rememberSymbolPainter(item.icon),
-                        contentDescription = item.label,
-                        modifier = Modifier.size(SuiteGlassBarMetrics.iconSize),
-                        tint = if (selected) colors.primary else colors.onBackground,
-                    )
+                    Box {
+                        Icon(
+                            painter = rememberSymbolPainter(item.icon),
+                            contentDescription = item.label,
+                            modifier = Modifier.size(SuiteGlassBarMetrics.iconSize),
+                            tint = if (selected) colors.primary else colors.onBackground,
+                        )
+                        if (item.badge) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 3.dp, y = (-1).dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF3B30)),
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = item.label,

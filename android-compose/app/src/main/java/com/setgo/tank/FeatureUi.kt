@@ -85,6 +85,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Lock
 import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Replace
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Show
@@ -418,18 +419,38 @@ internal fun FeatureTextField(
         ),
         trailingIcon = if (password && enabled) {
             {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { visible = !visible }
-                        .padding(4.dp)
-                ) {
-                    Icon(
-                        painter = rememberSymbolPainter(if (visible) MiuixIcons.Symbol.Hide else MiuixIcons.Symbol.Show),
-                        contentDescription = if (visible) t("隐藏密码", "隱藏密碼", "Hide") else t("显示密码", "顯示密碼", "Show"),
-                        tint = SuSub,
-                        modifier = Modifier.size(18.dp)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 随机强密码：生成 12 位无易混字符密码并明文展示，方便记下/保存
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                onValueChange(com.setgo.tank.core.RandomPassword.generate())
+                                visible = true
+                            }
+                            .padding(4.dp)
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                            contentDescription = t("生成随机密码", "產生隨機密碼", "Random password"),
+                            tint = SuSub,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(2.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { visible = !visible }
+                            .padding(4.dp)
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(if (visible) MiuixIcons.Symbol.Hide else MiuixIcons.Symbol.Show),
+                            contentDescription = if (visible) t("隐藏密码", "隱藏密碼", "Hide") else t("显示密码", "顯示密碼", "Show"),
+                            tint = SuSub,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         } else null

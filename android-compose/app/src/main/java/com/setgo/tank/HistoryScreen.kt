@@ -116,7 +116,8 @@ fun HistoryScreen(onBack: () -> Unit, onOpenModule: (String, String) -> Unit) {
                         t("全部", "全部", "All"),
                         t("生成", "生成", "Create"),
                         t("提取", "提取", "Extract"),
-                        t("保存", "保存", "Save")
+                        t("保存", "保存", "Save"),
+                        t("检测", "檢測", "Detect")
                     ),
                     selected = filter,
                     onSelect = { filter = it }
@@ -203,11 +204,12 @@ fun HistoryScreen(onBack: () -> Unit, onOpenModule: (String, String) -> Unit) {
     }
 }
 
-/** 动作归入筛选分类：1 生成（嵌入/混淆/上传/本地） 2 提取（提取/还原） 3 保存 */
+/** 动作归入筛选分类：1 生成（嵌入/混淆/上传/本地） 2 提取（提取/还原） 3 保存 4 检测 */
 private fun historyCategory(action: String): Int = when (action) {
     "encode", "scramble", "upload", "local" -> 1
     "extract", "restore" -> 2
     "save" -> 3
+    "detect" -> 4
     else -> 1
 }
 
@@ -221,6 +223,10 @@ private fun moduleLabel(module: String): String = when (module) {
     "arnold" -> t("图片混淆", "圖片混淆", "Image Scramble")
     "bqb" -> t("表情包混淆", "表情包混淆", "Sticker Obfuscator")
     "tujia" -> t("图夹 Pro", "圖夾 Pro", "Tujia Pro")
+    "jpeg" -> t("JPEG 隐写", "JPEG 隱寫", "JPEG Stegano")
+    "text" -> t("文本隐写", "文字隱寫", "Text Stegano")
+    "batch" -> t("批量处理", "批次處理", "Batch")
+    "detect" -> t("隐写检测", "隱寫檢測", "Stego Detect")
     else -> module
 }
 
@@ -233,6 +239,10 @@ private fun moduleTag(module: String): String = when (module) {
     "arnold" -> "混"
     "bqb" -> "云"
     "tujia" -> "夹"
+    "jpeg" -> "J"
+    "text" -> "文"
+    "batch" -> "批"
+    "detect" -> "检"
     else -> "图"
 }
 
@@ -246,12 +256,13 @@ private fun actionLabel(action: String): String = when (action) {
     "restore" -> t("还原", "還原", "Restore")
     "upload" -> t("上传", "上傳", "Upload")
     "local" -> t("本地", "本地", "Local")
+    "detect" -> t("检测", "檢測", "Detect")
     else -> action
 }
 
 /** 操作类型 id → 标签颜色 */
 private fun actionColor(action: String): Color = when (action) {
-    "encode", "restore" -> SuBlue
+    "encode", "restore", "detect" -> SuBlue
     "save", "local" -> SuSuccess
     "scramble", "upload" -> SuWarn
     else -> SuSub

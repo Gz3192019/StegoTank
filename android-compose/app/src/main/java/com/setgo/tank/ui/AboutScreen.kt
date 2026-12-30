@@ -68,6 +68,7 @@ import com.setgo.tank.SuBlue
 import com.setgo.tank.SuSub
 import com.setgo.tank.SuTitle
 import com.setgo.tank.core.UpdateChecker
+import com.setgo.tank.core.UpdateCenter
 import com.setgo.tank.t
 import kotlinx.coroutines.launch
 import java.io.File
@@ -127,20 +128,24 @@ fun SuiteAboutScreen(
         }
     }
 
-    var updateChecking by remember { mutableStateOf(false) }
-    var updateResult by remember { mutableStateOf<UpdateChecker.Result?>(null) }
+    val updateChecking = UpdateCenter.checking
+    val updateResult = UpdateCenter.result
     var showUpdateDialog by remember { mutableStateOf(false) }
 
     fun runUpdateCheck() {
-        if (updateChecking) return
-        updateChecking = true
-        updateResult = null
+        if (UpdateCenter.checking) return
         showUpdateDialog = false
         scope.launch {
-            val r = UpdateChecker.check(BuildConfig.VERSION_NAME)
-            updateResult = r
-            updateChecking = false
+            val r = UpdateCenter.check(BuildConfig.VERSION_NAME, startup = false)
             if (r.hasUpdate && r.latest != null) showUpdateDialog = true
+        }
+    }
+
+    // 启动静默检查发现新版本：进入关于页时自动弹出一次更新弹窗并消费请求
+    LaunchedEffect(active, UpdateCenter.dialogRequested) {
+        if (active && UpdateCenter.dialogRequested && UpdateCenter.hasUpdate) {
+            UpdateCenter.consumeDialog()
+            showUpdateDialog = true
         }
     }
 

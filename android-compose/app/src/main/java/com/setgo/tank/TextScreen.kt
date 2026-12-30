@@ -176,6 +176,7 @@ fun TextScreen(onBack: () -> Unit) {
                         try {
                             output = TextTank.encode(coverText, secretText, password)
                             PasswordVault.save(context, password)
+                            com.setgo.tank.core.UnifiedHistory.add(context, "text", "encode", null)
                             status = t("已生成，可复制或直接分享", "已生成，可複製或直接分享", "Generated — copy or share")
                             error = false
                         } catch (e: Exception) {
@@ -249,6 +250,7 @@ fun TextScreen(onBack: () -> Unit) {
                     onClick = {
                         try {
                             val r = TextTank.decode(hiddenText, password)
+                            com.setgo.tank.core.UnifiedHistory.add(context, "text", "extract", null)
                             extracted = r.text
                             PasswordVault.save(context, password)
                             val tags = buildList {

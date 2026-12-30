@@ -35,7 +35,7 @@ UI 组件基于 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miu
 
 - 包名：`com.setgo.tank`
 - 应用名：StegoTank
-- 当前版本：`v1.0.62`（versionCode 138，release + R8；二级页嵌入/提取分段条去掉白底横条，改为纯悬浮胶囊）
+- 当前版本：`v1.0.63`（versionCode 139，release + R8；性能与一致性优化、分享接图自动检测、检测结果一键去提取、记住上次参数、桌面快捷方式、启动静默查更新、看图缩放、随机密码、自适应图标）
 - 正式版：`v1.0.7`（versionCode 83）
 - 更新日志见 [Releases](https://github.com/Gz3192019/StegoTank/releases)
 

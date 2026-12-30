@@ -27,4 +27,11 @@
     <string name="about_oss_name">RAC-Hide</string>
     <string name="about_oss_desc">GPL-3.0-or-later · 原作者 GitHub</string>
     <string name="about_foot">GPL-3.0-or-later · 仅用于研究、版权水印与合法隐蔽通信，请勿用于分发非法内容或规避合规审查。</string>
+    <!-- 桌面长按 App Shortcuts（v1.0.63） -->
+    <string name="shortcut_lsb_short">LSB 嵌入</string>
+    <string name="shortcut_lsb_long">LSB 隐写 · 把文字藏进图片</string>
+    <string name="shortcut_detect_short">隐写检测</string>
+    <string name="shortcut_detect_long">扫描图片是否藏有数据</string>
+    <string name="shortcut_scramble_short">图片混淆</string>
+    <string name="shortcut_scramble_long">Arnold 置乱打乱像素</string>
 </resources>

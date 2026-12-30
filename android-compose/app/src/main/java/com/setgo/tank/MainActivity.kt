@@ -2,6 +2,8 @@ package com.setgo.tank
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -116,13 +118,46 @@ class MainActivity : ComponentActivity() {
         // 恢复持久化主题（SharedPreferences，重启不丢）与玻璃参数
         loadThemePrefs(applicationContext)
         GlassPrefs.load(applicationContext)
+        com.setgo.tank.core.ModulePrefs.init(applicationContext)
+        com.setgo.tank.core.UpdateCenter.init(applicationContext)
         // 沉浸式：状态栏/导航栏透明，内容延伸
         enableEdgeToEdge()
+        // 外部分享接图 / 桌面快捷方式深链（仅首次创建时处理，重建交给已保存状态）
+        if (savedInstanceState == null) handleIntakeIntent(intent)
         setContent {
             AppTheme {
                 TuyinSuiteApp()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntakeIntent(intent)
+    }
+
+    /** 处理快捷方式深链（stegotank://feature/<id>）与外部图片分享（ACTION_SEND / ACTION_VIEW）。 */
+    private fun handleIntakeIntent(intent: Intent?) {
+        if (intent == null) return
+        ShareIntake.featureFromDeepLink(intent.data)?.let { id ->
+            ShareIntake.pendingFeature = id
+            return
+        }
+        val action = intent.action
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_VIEW) return
+        val rawUri: Uri? = if (action == Intent.ACTION_SEND) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        } else {
+            intent.data ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        }
+        val uri: Uri = rawUri ?: return
+        val app = applicationContext
+        Thread {
+            val path = ShareIntake.cacheSharedImage(app, uri)
+            if (path != null) runOnUiThread { ShareIntake.pendingPath = path }
+        }.start()
     }
 }
 

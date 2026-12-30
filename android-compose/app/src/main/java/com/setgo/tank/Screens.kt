@@ -30,19 +30,21 @@ fun FeatureScreen(
     onBack: () -> Unit,
     onOpenHistory: () -> Unit = {},
     onOpenChat: () -> Unit = {},
-    loadPath: String? = null
+    loadPath: String? = null,
+    autoExtract: Boolean = false,
+    onOpenExtract: (String, String) -> Unit = { _, _ -> },
 ) {
     when (item.id) {
-        "rac" -> RacScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath)
+        "rac" -> RacScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath, autoExtract = autoExtract)
         "phantom" -> MirageTankScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath)
         "prism" -> PrismTankScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath)
         "arnold" -> ArnoldScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath)
-        "lsb" -> LsbScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath)
+        "lsb" -> LsbScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath, autoExtract = autoExtract)
         "jpeg" -> JpegScreen(onBack = onBack, onOpenHistory = onOpenHistory)
         "text" -> TextScreen(onBack = onBack)
-        "detect" -> DetectScreen(onBack = onBack, onOpenHistory = onOpenHistory)
+        "detect" -> DetectScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath, autoExtract = autoExtract, onOpenExtract = onOpenExtract)
         "bqb" -> BqbScreen(onBack = onBack, loadPath = loadPath, onOpenChat = onOpenChat, onOpenHistory = onOpenHistory)
-        "tujia" -> TujiaScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath)
+        "tujia" -> TujiaScreen(onBack = onBack, onOpenHistory = onOpenHistory, loadPath = loadPath, autoExtract = autoExtract)
         "batch" -> BatchScreen(onBack = onBack, onOpenHistory = onOpenHistory)
         else -> FeaturePlaceholder(item = item, onBack = onBack)
     }

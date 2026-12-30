@@ -296,6 +296,21 @@ fun SettingsScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                         "Push/pop slides horizontally; off = cross-fade",
                     ),
                 )
+                HorizontalDivider(Modifier.padding(start = 16.dp))
+                var autoUpdate by remember { mutableStateOf(com.setgo.tank.core.UpdateCenter.autoCheck) }
+                SwitchPreference(
+                    checked = autoUpdate,
+                    onCheckedChange = {
+                        com.setgo.tank.core.UpdateCenter.setAutoCheckEnabled(it)
+                        autoUpdate = it
+                    },
+                    title = t("启动自动检查更新", "啟動自動檢查更新", "Check updates at launch"),
+                    summary = t(
+                        "启动时静默对比 GitHub Releases，有新版本时底栏「关于」显示红点并弹窗提示",
+                        "啟動時靜默對比 GitHub Releases，有新版本時底欄「關於」顯示紅點並彈窗提示",
+                        "Silently compares GitHub Releases at launch; shows a dot on About and a dialog when newer",
+                    ),
+                )
             }
 
             // ===== 语言（官方下拉窗 + 原生选中态） =====

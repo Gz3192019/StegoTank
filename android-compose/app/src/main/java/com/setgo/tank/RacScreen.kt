@@ -61,6 +61,7 @@ import com.setgo.tank.ui.SuiteProgress
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import com.setgo.tank.core.ModulePrefs
 import com.setgo.tank.core.TuyinCore
 import com.setgo.tank.core.TuyinImages
 import com.setgo.tank.core.TuyinRuler
@@ -136,13 +137,13 @@ private const val MAX_TARGET_PIXELS = 24_000_000L
 
 /** RAC 图隐二级页：嵌入 / 提取（功能与旧版 App 对齐，一个不差） */
 @Composable
-fun RacScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: String? = null) {
+fun RacScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: String? = null, autoExtract: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val enhanceLabels = enhanceLabelList()
 
-    var mode by remember { mutableStateOf(true) }
+    var mode by remember { mutableStateOf(!autoExtract) }
     var coverUri by remember { mutableStateOf<Uri?>(null) }
     var secretUri by remember { mutableStateOf<Uri?>(null) }
     var stegoUri by remember { mutableStateOf<Uri?>(null) }
@@ -153,16 +154,17 @@ fun RacScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
     var secretBmp by remember { mutableStateOf<Bitmap?>(null) }
     var stegoBmp by remember { mutableStateOf<Bitmap?>(null) }
     var payloadBytes by remember { mutableStateOf(0) }
-    var enhanceIndex by remember { mutableStateOf(0) }
-    var enhancePrevIndex by remember { mutableStateOf(0) }
+    // 记住上次参数（ModulePrefs）
+    var enhanceIndex by remember { mutableStateOf(ModulePrefs.getInt("rac_enhance", 0).coerceIn(0, enhanceLabels.lastIndex.coerceAtLeast(0))) }
+    var enhancePrevIndex by remember { mutableStateOf(enhanceIndex) }
     var enhanceCustom by remember { mutableStateOf(0) }
-    var scaleIndex by remember { mutableStateOf(0) }
-    var qualityIndex by remember { mutableStateOf(5) }
-    var tier by remember { mutableStateOf(50) }
-    var showCustom by remember { mutableStateOf(false) }
-    var ppb by remember { mutableStateOf(2) }
-    var repeat by remember { mutableStateOf(1) }
-    var nsym by remember { mutableStateOf(48) }
+    var scaleIndex by remember { mutableStateOf(ModulePrefs.getInt("rac_scale", 0).coerceIn(0, SCALE_VALUES.lastIndex.coerceAtLeast(0))) }
+    var qualityIndex by remember { mutableStateOf(ModulePrefs.getInt("rac_quality", 5).coerceIn(0, QUALITY_VALUES.lastIndex.coerceAtLeast(0))) }
+    var tier by remember { mutableStateOf(ModulePrefs.getInt("rac_tier", 50).coerceIn(0, 100)) }
+    var showCustom by remember { mutableStateOf(ModulePrefs.getBoolean("rac_show_custom", false)) }
+    var ppb by remember { mutableStateOf(ModulePrefs.getInt("rac_ppb", 2).coerceAtLeast(1)) }
+    var repeat by remember { mutableStateOf(ModulePrefs.getInt("rac_repeat", 1).coerceAtLeast(1)) }
+    var nsym by remember { mutableStateOf(ModulePrefs.getInt("rac_nsym", 48).coerceAtLeast(8)) }
     var embedWorking by remember { mutableStateOf(false) }
     var embedProgress by remember { mutableStateOf(0f) }
     var embedStatus by remember { mutableStateOf("") }
@@ -181,22 +183,47 @@ fun RacScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
     // 嵌入 / 提取切换后回到页首
     rememberFeatureModeScrollReset(mode, scrollState)
 
-    // 历史记录跳转加载：把历史缩略图作为封面图载入（可继续嵌入）
-    LaunchedEffect(loadPath) {
+    // 参数变化即持久化，下次进页沿用
+    LaunchedEffect(enhanceIndex) { ModulePrefs.setInt("rac_enhance", enhanceIndex) }
+    LaunchedEffect(scaleIndex) { ModulePrefs.setInt("rac_scale", scaleIndex) }
+    LaunchedEffect(qualityIndex) { ModulePrefs.setInt("rac_quality", qualityIndex) }
+    LaunchedEffect(tier) { ModulePrefs.setInt("rac_tier", tier) }
+    LaunchedEffect(showCustom) { ModulePrefs.setBoolean("rac_show_custom", showCustom) }
+    LaunchedEffect(ppb) { ModulePrefs.setInt("rac_ppb", ppb) }
+    LaunchedEffect(repeat) { ModulePrefs.setInt("rac_repeat", repeat) }
+    LaunchedEffect(nsym) { ModulePrefs.setInt("rac_nsym", nsym) }
+
+    // 历史记录跳转 / 检测一键去提取：支持本地路径与 content:// 来源
+    LaunchedEffect(loadPath, autoExtract) {
         val p = loadPath
-        if (p != null) {
+        if (!p.isNullOrBlank()) {
             try {
-                val bmp = withContext(Dispatchers.Default) { TuyinImages.decodeFileScaled(p, 2048) }
-                if (bmp != null) {
-                    mode = true
-                    coverData = TuyinImages.bitmapToImageData(bmp)
-                    coverBmp = bmp
-                    payloadBytes = 0
-                    embedStatus = t("已加载历史图片作为封面", "已載入歷史圖片作為封面", "History image loaded as cover")
+                if (autoExtract) {
+                    val bmp = withContext(Dispatchers.Default) { TuyinImages.decodeSourceFull(context, p) }
+                    if (bmp != null) {
+                        mode = false
+                        stegoData = TuyinImages.bitmapToImageData(bmp)
+                        stegoBmp = bmp
+                        extractStatus = t("已载入待提取图片，点提取即可恢复隐藏图片", "已載入待提取圖片，點提取即可恢復隱藏圖片", "Image loaded — tap Extract to recover")
+                    } else {
+                        extractStatus = t("图片读取失败", "圖片讀取失敗", "Failed to load image")
+                    }
                 } else {
-                    embedStatus = t("历史图片读取失败", "歷史圖片讀取失敗", "Failed to load history image")
+                    val bmp = withContext(Dispatchers.Default) { TuyinImages.decodeSource(context, p, 2048) }
+                    if (bmp != null) {
+                        mode = true
+                        coverData = TuyinImages.bitmapToImageData(bmp)
+                        coverBmp = bmp
+                        payloadBytes = 0
+                        embedStatus = t("已加载历史图片作为封面", "已載入歷史圖片作為封面", "History image loaded as cover")
+                    } else {
+                        embedStatus = t("历史图片读取失败", "歷史圖片讀取失敗", "Failed to load history image")
+                    }
                 }
-            } catch (e: Exception) { embedStatus = t("读取图片失败：", "讀取圖片失敗：", "Failed to read image: ") + friendlyError(e) }
+            } catch (e: Exception) {
+                if (autoExtract) extractStatus = t("读取图片失败：", "讀取圖片失敗：", "Failed to read image: ") + friendlyError(e)
+                else embedStatus = t("读取图片失败：", "讀取圖片失敗：", "Failed to read image: ") + friendlyError(e)
+            }
         }
     }
 
@@ -338,6 +365,7 @@ fun RacScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
                     TuyinImages.applyExifRotationBytes(res.jpeg, raw)
                 }
                 extractResultBmp = bmp
+                UnifiedHistory.add(context, "rac", "extract", bmp)
                 extractStatus = t("提取成功 ", "提取成功 ", "Extracted ") + "${bmp.width}×${bmp.height}" +
                         (if (manual) t("（已按 ", "（已按 ", " (restored ") + "${w}×${h}" + t(" 恢复）", " 恢復）", ")") else t("（已自动恢复封面尺寸）", "（已自動恢復封面尺寸）", " (auto-restored cover size)")) +
                         t("，可保存到相册", "，可保存到相冊", "; save to gallery")

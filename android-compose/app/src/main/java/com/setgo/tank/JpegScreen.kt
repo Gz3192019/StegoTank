@@ -78,7 +78,7 @@ fun JpegScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
 
     var mode by remember { mutableStateOf(false) } // false=嵌入, true=提取
     var carrierBmp by remember { mutableStateOf<Bitmap?>(null) }
-    var textMode by remember { mutableStateOf(true) }
+    var textMode by remember { mutableStateOf(com.setgo.tank.core.ModulePrefs.getBoolean("jpeg_text_mode", true)) }
     var textInput by remember { mutableStateOf("") }
     var fileBytes by remember { mutableStateOf<ByteArray?>(null) }
     var fileName by remember { mutableStateOf("") }
@@ -110,6 +110,7 @@ fun JpegScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
         if (bytes == null) { status = t("还没有可保存的图片", "還沒有可保存的圖片", "Nothing to save yet"); return }
         val doSave: () -> Unit = { scope.launch {
             val ok = withContext(Dispatchers.Default) { TuyinImages.saveBytesToGallery(context, bytes, name, "image/jpeg") }
+            if (ok) com.setgo.tank.core.UnifiedHistory.add(context, "jpeg", "save", previewBmp)
             status = if (ok) t("已保存到相册", "已保存到相冊", "Saved to gallery") else t("保存失败", "保存失敗", "Save failed")
         } }
         if (Build.VERSION.SDK_INT <= 28 &&
@@ -187,6 +188,7 @@ fun JpegScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
                 previewBmp = withContext(Dispatchers.Default) {
                     runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
                 }
+                com.setgo.tank.core.UnifiedHistory.add(context, "jpeg", "encode", previewBmp)
                 val cap = carrierCap.takeIf { it > 0 } ?: withContext(Dispatchers.Default) { JpegTank.capacityOf(c) }
                 status = if (password.isNotBlank()) t("嵌入完成（已加密）· 生成 JPEG ", "嵌入完成（已加密）· 生成 JPEG ", "Done (encrypted) · JPEG ") + formatSize(bytes.size) + t(" / 容量 ", " / 容量 ", " / cap ") + formatSize(cap)
                 else t("嵌入完成 · 生成 JPEG ", "嵌入完成 · 生成 JPEG ", "Done · JPEG ") + formatSize(bytes.size) + t(" / 容量 ", " / 容量 ", " / cap ") + formatSize(cap)
@@ -204,6 +206,7 @@ fun JpegScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
             try {
                 val r = withContext(Dispatchers.Default) { JpegTank.decode(s, password.ifBlank { null }) }
                 PasswordVault.save(context, password)
+                com.setgo.tank.core.UnifiedHistory.add(context, "jpeg", "extract", stegoPreview)
                 if (r.type == JpegTank.TYPE_TEXT) {
                     extractedText = String(r.data, Charsets.UTF_8)
                     extractedBytes = null
@@ -293,7 +296,10 @@ SuiteImmersivePage(
                         FeatureSegmented(
                             options = listOf(t("文本", "文字", "Text"), t("文件", "檔案", "File")),
                             selected = if (textMode) 0 else 1,
-                            onSelect = { textMode = it == 0 }
+                            onSelect = {
+                                textMode = it == 0
+                                com.setgo.tank.core.ModulePrefs.setBoolean("jpeg_text_mode", textMode)
+                            }
                         )
                         Spacer(Modifier.height(11.dp))
                         if (textMode) {

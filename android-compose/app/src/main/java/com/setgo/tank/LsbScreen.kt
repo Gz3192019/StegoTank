@@ -67,6 +67,7 @@ import com.setgo.tank.core.PasswordVault
 import com.setgo.tank.core.TuyinImages
 import com.setgo.tank.core.UnifiedHistory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.setgo.tank.ui.SuiteImmersivePage
@@ -74,7 +75,7 @@ import com.setgo.tank.ui.LocalSuiteTopInset
 
 /** LSB 隐写二级页：把文本或任意文件藏进 PNG 像素末位（2-bit/通道），可选密码加密。 */
 @Composable
-fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: String? = null) {
+fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: String? = null, autoExtract: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -83,8 +84,8 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
     var carrierBmp by remember { mutableStateOf<Bitmap?>(null) }
     var stegoBmp by remember { mutableStateOf<Bitmap?>(null) }
     var resultBmp by remember { mutableStateOf<Bitmap?>(null) }
-    var textMode by remember { mutableStateOf(true) } // true=文本, false=文件
-    var bits1 by remember { mutableStateOf(false) } // true=低 1 位（更隐蔽），false=低 2 位（容量优先）
+    var textMode by remember { mutableStateOf(com.setgo.tank.core.ModulePrefs.getBoolean("lsb_text_mode", true)) } // true=文本, false=文件
+    var bits1 by remember { mutableStateOf(com.setgo.tank.core.ModulePrefs.getBoolean("lsb_bits1", false)) } // true=低 1 位（更隐蔽），false=低 2 位（容量优先）
     var textInput by remember { mutableStateOf("") }
     var fileBytes by remember { mutableStateOf<ByteArray?>(null) }
     var fileName by remember { mutableStateOf("") }
@@ -101,16 +102,23 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
     // 嵌入 / 提取切换后回到页首（两模式共用滚动位置会从另一模式的半腰着陆）
     rememberFeatureModeScrollReset(mode, scrollState)
 
-    // 历史记录跳转加载：把历史缩略图作为载体图载入（可继续嵌入）
-    LaunchedEffect(loadPath) {
+    // 历史记录 / 检测跳转 / 分享接图：autoExtract=true 时直接把图片作为待提取图并切到提取模式
+    LaunchedEffect(loadPath, autoExtract) {
         val p = loadPath
-        if (p != null) {
+        if (!p.isNullOrBlank()) {
             try {
-                val bmp = withContext(Dispatchers.Default) { TuyinImages.decodeFileScaled(p, 2048) }
+                val bmp = withContext(Dispatchers.Default) { TuyinImages.decodeSource(context, p, 2048) }
                 if (bmp != null) {
-                    mode = false
-                    carrierBmp = bmp
-                    status = t("已加载历史图片，可继续嵌入", "已載入歷史圖片，可繼續嵌入", "History image loaded as carrier")
+                    if (autoExtract) {
+                        mode = true
+                        stegoBmp = bmp
+                        carrierBmp = null
+                        status = t("已载入待提取图片，点下方按钮继续", "已載入待提取圖片，點下方按鈕繼續", "Image loaded — tap the button below to decode")
+                    } else {
+                        mode = false
+                        carrierBmp = bmp
+                        status = t("已加载历史图片，可继续嵌入", "已載入歷史圖片，可繼續嵌入", "History image loaded as carrier")
+                    }
                 } else {
                     status = t("历史图片读取失败", "歷史圖片讀取失敗", "Failed to load history image")
                 }
@@ -224,6 +232,7 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
             try {
                 val r = withContext(Dispatchers.Default) { LsbTank.decode(s, password.ifBlank { null }) }
                 PasswordVault.save(context, password)
+                UnifiedHistory.add(context, "lsb", "extract", s)
                 val modeLabel = if (r.bitsPerChannel == 1) t("低 1 位", "低 1 位", "1-bit") else t("低 2 位", "低 2 位", "2-bit")
                 extractedType = r.type
                 if (r.type == LsbTank.TYPE_TEXT) {
@@ -249,8 +258,24 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
 
 val bitsPerChannel = if (bits1) 1 else 2
 val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height, bitsPerChannel) } ?: 0
-    val payloadBytes = if (textMode) textInput.toByteArray(Charsets.UTF_8) else fileBytes
-    val payloadNeed = payloadBytes?.let { LsbTank.encodedSizeOf(it, password.isNotBlank()) } ?: 0
+    // 载荷字节数组按内容记忆化：直接拿 toByteArray() 当下游 key 会因引用每次新建而反复重启后台计算
+    val payloadBytes = remember(textMode, textInput, fileBytes) {
+        if (textMode) textInput.toByteArray(Charsets.UTF_8) else fileBytes
+    }
+    var payloadNeed by remember { mutableIntStateOf(0) }
+    // 加密容量估算要先跑 GZIP，大文本放主线程会卡输入：防抖 150ms 后挪到后台算
+    LaunchedEffect(payloadBytes, password) {
+        val pb = payloadBytes
+        if (pb == null || pb.isEmpty()) {
+            payloadNeed = 0
+            return@LaunchedEffect
+        }
+        val encrypted = password.isNotBlank()
+        delay(150)
+        payloadNeed = withContext(Dispatchers.Default) {
+            runCatching { LsbTank.encodedSizeOf(pb, encrypted) }.getOrDefault(Int.MAX_VALUE)
+        }
+    }
     val overflow = payloadBytes != null && payloadBytes.isNotEmpty() && payloadNeed > plainCap
     val usageFrac = if (payloadBytes != null && payloadBytes.isNotEmpty() && plainCap > 0) {
         (payloadNeed.toFloat() / plainCap).coerceIn(0f, 1f)
@@ -324,7 +349,10 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height, bitsPe
                         FeatureSegmented(
                             options = listOf(t("低 2 位 · 容量", "低 2 位 · 容量", "2-bit · Capacity"), t("低 1 位 · 隐蔽", "低 1 位 · 隱蔽", "1-bit · Stealth")),
                             selected = if (bits1) 1 else 0,
-                            onSelect = { bits1 = it == 1 }
+                            onSelect = {
+                                bits1 = it == 1
+                                com.setgo.tank.core.ModulePrefs.setBoolean("lsb_bits1", bits1)
+                            }
                         )
                         Spacer(Modifier.height(7.dp))
                         Text(
@@ -343,7 +371,10 @@ val plainCap = carrierBmp?.let { LsbTank.capacityOf(it.width * it.height, bitsPe
                         FeatureSegmented(
                             options = listOf(t("文本", "文字", "Text"), t("文件", "檔案", "File")),
                             selected = if (textMode) 0 else 1,
-                            onSelect = { textMode = it == 0 }
+                            onSelect = {
+                                textMode = it == 0
+                                com.setgo.tank.core.ModulePrefs.setBoolean("lsb_text_mode", textMode)
+                            }
                         )
                         Spacer(Modifier.height(11.dp))
                         if (textMode) {

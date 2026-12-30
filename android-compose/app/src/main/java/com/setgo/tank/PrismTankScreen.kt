@@ -83,14 +83,27 @@ fun PrismTankScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath
     var resultBmp by remember { mutableStateOf<Bitmap?>(null) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
     var fullBmp by remember { mutableStateOf<Bitmap?>(null) }
-    var method by remember { mutableStateOf(PrismMethod.Chess) }
-    var coverGray by remember { mutableStateOf(true) }
+    var method by remember {
+        mutableStateOf(
+            runCatching { PrismMethod.valueOf(com.setgo.tank.core.ModulePrefs.getString("prism_method", "")) }
+                .getOrDefault(PrismMethod.Chess)
+        )
+    }
+    var coverGray by remember { mutableStateOf(com.setgo.tank.core.ModulePrefs.getBoolean("prism_cover_gray", true)) }
     var innerTh by remember { mutableIntStateOf(40) }
     var coverTh by remember { mutableIntStateOf(60) }
     var encodeRev by remember { mutableStateOf(false) }
     var revealTh by remember { mutableIntStateOf(120) }
-    var coverProc by remember { mutableStateOf(CoverProcess.LuAvg) }
+    var coverProc by remember {
+        mutableStateOf(
+            runCatching { CoverProcess.valueOf(com.setgo.tank.core.ModulePrefs.getString("prism_cover_proc", "")) }
+                .getOrDefault(CoverProcess.LuAvg)
+        )
+    }
     var decodeRev by remember { mutableStateOf(false) }
+    LaunchedEffect(method) { com.setgo.tank.core.ModulePrefs.setString("prism_method", method.name) }
+    LaunchedEffect(coverGray) { com.setgo.tank.core.ModulePrefs.setBoolean("prism_cover_gray", coverGray) }
+    LaunchedEffect(coverProc) { com.setgo.tank.core.ModulePrefs.setString("prism_cover_proc", coverProc.name) }
     var status by remember { mutableStateOf("") }
     var previewJob by remember { mutableStateOf<Job?>(null) }
 

@@ -8,6 +8,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,12 +50,15 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpC
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -657,22 +662,70 @@ internal fun SuiteParamSlider(label: String, value: Int, min: Int, max: Int, onC
     )
 }
 
-/** 看图：全屏黑底预览，点击任意处关闭 */
+/** 看图：全屏黑底预览，支持双指缩放 / 拖动平移 / 双击放大还原；未缩放时单击任意处关闭。 */
 @Composable
 internal fun SuiteImageViewer(bmp: Bitmap?, onDismiss: () -> Unit) {
     if (bmp == null) return
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xE6000000))
-            .clickable(onClick = onDismiss),
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { if (scale <= 1.001f) onDismiss() },
+                    onDoubleTap = { tap ->
+                        if (scale > 1.001f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            val target = 2.5f
+                            scale = target
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val maxX = size.width * (target - 1f) / 2f
+                            val maxY = size.height * (target - 1f) / 2f
+                            offset = Offset(
+                                ((cx - tap.x) * (target - 1f)).coerceIn(-maxX, maxX),
+                                ((cy - tap.y) * (target - 1f)).coerceIn(-maxY, maxY),
+                            )
+                        }
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val newScale = (scale * zoom).coerceIn(1f, 5f)
+                    if (newScale <= 1.001f) {
+                        scale = 1f
+                        offset = Offset.Zero
+                    } else {
+                        val maxX = size.width * (newScale - 1f) / 2f
+                        val maxY = size.height * (newScale - 1f) / 2f
+                        scale = newScale
+                        offset = Offset(
+                            (offset.x + pan.x).coerceIn(-maxX, maxX),
+                            (offset.y + pan.y).coerceIn(-maxY, maxY),
+                        )
+                    }
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Image(
             bitmap = bmp.asImageBitmap(),
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().padding(8.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(8.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                }
         )
     }
 }

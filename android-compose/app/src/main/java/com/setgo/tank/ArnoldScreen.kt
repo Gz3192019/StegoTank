@@ -84,7 +84,13 @@ fun ArnoldScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: S
     var currentBmp by remember { mutableStateOf<Bitmap?>(null) }   // 当前工作图（链式结果）
     var scrambles by remember { mutableIntStateOf(0) }             // 已混淆次数
     var restores by remember { mutableIntStateOf(0) }              // 已还原次数
-    var algo by remember { mutableStateOf(SuiteEngines.ScrambleAlgo.Tomato) }
+    var algo by remember {
+        mutableStateOf(
+            runCatching { SuiteEngines.ScrambleAlgo.valueOf(com.setgo.tank.core.ModulePrefs.getString("arnold_algo", "")) }
+                .getOrDefault(SuiteEngines.ScrambleAlgo.Tomato)
+        )
+    }
+    LaunchedEffect(algo) { com.setgo.tank.core.ModulePrefs.setString("arnold_algo", algo.name) }
     var key by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }

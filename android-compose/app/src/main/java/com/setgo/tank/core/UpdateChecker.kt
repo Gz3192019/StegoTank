@@ -1,5 +1,9 @@
 package com.setgo.tank.core
 
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -150,5 +154,62 @@ internal object UpdateChecker {
         } finally {
             conn.disconnect()
         }
+    }
+}
+
+/**
+ * 检查更新偏好与全站共享状态（v1.0.63）：
+ * - [autoCheckEnabled]：启动时是否静默检查一次（默认开，设置页「交互/检查更新」可切换）；
+ * - [result]：最近一次检查结果，关于页与启动检查共用；有更新时首页底栏「关于」项显示红点；
+ * - [dialogRequested]：静默检查发现新版本后挂起，关于页处于活跃状态时自动弹出一次并消费复位。
+ */
+internal object UpdateCenter {
+    private const val PREFS = "tuyin_update"
+    private const val KEY_AUTO = "auto_check"
+    private var appContext: Context? = null
+
+    var autoCheck by mutableStateOf(true)
+        private set
+    var result by mutableStateOf<UpdateChecker.Result?>(null)
+        private set
+    var checking by mutableStateOf(false)
+        private set
+    var dialogRequested by mutableStateOf(false)
+        private set
+
+    val hasUpdate: Boolean get() = result?.hasUpdate == true
+
+    fun init(context: Context) {
+        val app = context.applicationContext
+        appContext = app
+        result = null
+        dialogRequested = false
+        checking = false
+        autoCheck = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO, true)
+    }
+
+    fun setAutoCheckEnabled(on: Boolean) {
+        autoCheck = on
+        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putBoolean(KEY_AUTO, on)?.apply()
+    }
+
+    /** 消费弹窗请求（关于页弹出后调用）。 */
+    fun consumeDialog() {
+        dialogRequested = false
+    }
+
+    /** 执行一次检查更新并写回共享结果；startup=true 时若发现新版本会挂起一个待弹出的弹窗请求。 */
+    suspend fun check(currentVersion: String, startup: Boolean = false): UpdateChecker.Result {
+        if (checking) return result ?: UpdateChecker.Result(currentVersion, null, false, null)
+        checking = true
+        val r = try {
+            UpdateChecker.check(currentVersion)
+        } catch (e: Exception) {
+            UpdateChecker.Result(currentVersion, null, false, e.message ?: "网络错误")
+        }
+        result = r
+        checking = false
+        if (startup && r.hasUpdate) dialogRequested = true
+        return r
     }
 }
