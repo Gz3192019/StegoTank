@@ -4,6 +4,20 @@
 
 ---
 
+## v1.0.64（测试版 · 2026-12-30）
+
+优化：
+- 重做应用图标：蓝圆底与双方块居中对齐，白块内部加蓝色细描边、被重叠的角改成虚线，主题单色图标同步更新
+- 首页和关于页里的图标同步换成新样式
+
+---
+
+Optimizations:
+- Redesigned the app icon: centered blue disc and symmetric tiles with inner blue outlines and a dashed overlapped corner; monochrome themed icon updated to match
+- Home and About in-app logos now use the new icon
+
+---
+
 ## v1.0.63（测试版 · 2026-12-30）
 
 优化：
