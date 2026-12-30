@@ -107,7 +107,7 @@ fun LsbScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}, loadPath: Stri
         val p = loadPath
         if (!p.isNullOrBlank()) {
             try {
-                val bmp = withContext(Dispatchers.Default) { TuyinImages.decodeSource(context, p, 2048) }
+                val bmp = withContext(Dispatchers.Default) { TuyinImages.decodeSource(context, p, if (autoExtract) 0 else 2048) }
                 if (bmp != null) {
                     if (autoExtract) {
                         mode = true
