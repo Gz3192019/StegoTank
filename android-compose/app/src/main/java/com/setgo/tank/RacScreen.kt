@@ -80,7 +80,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Reset
 import top.yukonga.miuix.kmp.icon.symbol.Resolution
 import top.yukonga.miuix.kmp.icon.symbol.Save
-import top.yukonga.miuix.kmp.icon.symbol.Security1
+import top.yukonga.miuix.kmp.icon.symbol.SecurityBolt
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import java.io.ByteArrayOutputStream
 
@@ -877,7 +877,7 @@ private fun RacEmbedPanel(
     FeatureSection(
         title = t("通道模拟 · 验证鲁棒性", "通道模擬 · 驗證魯棒性", "Channel sim · robustness"),
         subtitle = t("缩放 → JPEG 重压缩 → 提取", "縮放 → JPEG 重壓縮 → 提取", "Scale → JPEG → extract"),
-        icon = MiuixIcons.Symbol.Security1
+        icon = MiuixIcons.Symbol.SecurityBolt
     ) {
         Column(Modifier.padding(14.dp)) {
             Text(t("缩放比例", "縮放比例", "Scale"), style = TextStyle(color = SuSub, fontSize = 11.5.sp))
@@ -900,7 +900,7 @@ private fun RacEmbedPanel(
             Spacer(Modifier.height(13.dp))
             FeaturePrimaryButton(
                 text = t("模拟通道并提取", "模擬通道並提取", "Simulate & extract"),
-                icon = MiuixIcons.Symbol.Security1,
+                icon = MiuixIcons.Symbol.SecurityBolt,
                 enabled = !simWorking && stegoResultBmp != null,
                 loading = simWorking,
                 onClick = onSimulate

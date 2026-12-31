@@ -4,6 +4,18 @@
 
 ---
 
+## v1.0.65（测试版 · 2027-01-01）
+
+修改：
+- miuix 从 0.9.5-rc07 升到 0.9.5-rc08，适配新版图标命名（图标形状不变），顺带拿到新版弹窗键盘焦点和圆角描边绘制优化
+
+---
+
+Changed:
+- Upgraded miuix from 0.9.5-rc07 to 0.9.5-rc08, adapted to renamed symbols (same icon shapes), and picked up dialog keyboard focus and squircle border rendering fixes
+
+---
+
 ## v1.0.64（测试版 · 2026-12-30）
 
 优化：

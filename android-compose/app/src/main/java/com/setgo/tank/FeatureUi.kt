@@ -76,9 +76,9 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
-import top.yukonga.miuix.kmp.icon.symbol.Close3
+import top.yukonga.miuix.kmp.icon.symbol.CloseSquare
 import top.yukonga.miuix.kmp.icon.symbol.Document
-import top.yukonga.miuix.kmp.icon.symbol.Error1
+import top.yukonga.miuix.kmp.icon.symbol.ErrorBold
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.Image
@@ -774,7 +774,7 @@ internal fun FeatureStatus(
         else -> MiuixTheme.colorScheme.primary
     }
     val icon = when {
-        error -> MiuixIcons.Symbol.Error1
+        error -> MiuixIcons.Symbol.ErrorBold
         success -> MiuixIcons.Symbol.Ok
         else -> MiuixIcons.Symbol.Info
     }
@@ -942,7 +942,7 @@ internal fun FeatureStage(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close3),
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.CloseSquare),
                             contentDescription = t("清除图片", "清除圖片", "Clear"),
                             tint = Color.White,
                             modifier = Modifier.size(17.dp)

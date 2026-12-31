@@ -40,8 +40,9 @@ android {
         // 138 / v1.0.62：吸顶「嵌入/提取」等分段条去掉折叠时垫在下面的白色横条底板（含下沿羽化），改为纯悬浮胶囊跟随顶栏上移。
         // 139 / v1.0.63：性能与一致性（LSB 容量后台算、历史异步写盘并扩到 50 条补齐各模块、检测页按需全尺寸解码不常驻两份大图）；新功能（系统分享接图自动检测、检测结果一键去对应模块提取、各模块记住上次参数、桌面长按快捷方式、启动静默查更新+关于红点+设置开关、全屏看图缩放、随机密码、自适应图标）；CI 跑单测。
         // 140 / v1.0.64：应用图标重做（60dp 居中蓝圆底 + 16×16 重叠双方块 + 白块内蓝描边、被重叠角虚线；单色图标同步镂空虚线；首页/关于页图标同步新样式）。
-        versionCode = 140
-        versionName = "v1.0.64"
+        // 141 / v1.0.65：miuix 升级至 0.9.5-rc08（跟进 Symbol 规范化改名，图标矢量不变；弹窗 IME 焦点与 squircle 边框离屏缓存优化）。
+        versionCode = 141
+        versionName = "v1.0.65"
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -111,16 +112,16 @@ kotlin {
 dependencies {
     implementation("androidx.activity:activity-compose:1.13.1")
 
-    // Compose Multiplatform（Android 目标）：Miuix 0.9.5-rc07 的 pom 要求 foundation 1.13.0 + kotlin-stdlib 2.5.0
+    // Compose Multiplatform（Android 目标）：Miuix 0.9.5-rc08 的 pom 要求 foundation 1.13.0 + kotlin-stdlib 2.5.0
     implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
     implementation("org.jetbrains.compose.ui:ui:1.13.0")
     implementation("org.jetbrains.compose.animation:animation:1.13.0")
 
-    // Miuix 0.9.5-rc07（当前最新）：ui + 真玻璃采样（blur）+ 官方设置项（preference）+ 符号图标（icons-symbol）
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc07")
-    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc07")
-    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc07")
-    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc07")
+    // Miuix 0.9.5-rc08（当前最新）：ui + 真玻璃采样（blur）+ 官方设置项（preference）+ 符号图标（icons-symbol）
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc08")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.google.zxing:core:3.6.0")

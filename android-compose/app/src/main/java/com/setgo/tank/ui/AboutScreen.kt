@@ -78,9 +78,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Document
-import top.yukonga.miuix.kmp.icon.symbol.Feedback1
+import top.yukonga.miuix.kmp.icon.symbol.ArrowUp
+import top.yukonga.miuix.kmp.icon.symbol.FeedbackFill
 import top.yukonga.miuix.kmp.icon.symbol.Link
-import top.yukonga.miuix.kmp.icon.symbol.SystemUpdate
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -211,14 +211,14 @@ fun SuiteAboutScreen(
                         title = if (updateChecking) t("检查更新中…", "檢查更新中…", "Checking for updates…")
                         else t("检查更新", "檢查更新", "Check for updates"),
                         summary = updateSummary,
-                        symbol = MiuixIcons.Symbol.SystemUpdate,
+                        symbol = MiuixIcons.Symbol.ArrowUp,
                         onClick = { runUpdateCheck() }
                     )
                     AboutDivider()
                     AboutLinkRow(
                         title = t("问题反馈", "問題回饋", "Feedback"),
                         summary = t("Issues · 报告问题与功能建议", "Issues · 回報問題與功能建議", "Issues · bugs & feature ideas"),
-                        symbol = MiuixIcons.Symbol.Feedback1,
+                        symbol = MiuixIcons.Symbol.FeedbackFill,
                         onClick = { openUrl("https://github.com/Gz3192019/StegoTank/issues") }
                     )
                     AboutDivider()
@@ -364,7 +364,7 @@ fun SuiteAboutScreen(
                     if (!dialogRelease.apkUrl.isNullOrBlank()) {
                         FeaturePrimaryButton(
                             text = t("下载 APK", "下載 APK", "Download APK"),
-                            icon = MiuixIcons.Symbol.SystemUpdate,
+                            icon = MiuixIcons.Symbol.ArrowUp,
                             onClick = { openUrl(dialogRelease.apkUrl) }
                         )
                         Spacer(Modifier.height(8.dp))

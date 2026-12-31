@@ -35,7 +35,7 @@ UI 组件基于 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miu
 
 - 包名：`com.setgo.tank`
 - 应用名：StegoTank
-- 当前版本：`v1.0.64`（versionCode 140，release + R8；重做应用图标：居中蓝圆底、对称白块内蓝描边与被重叠虚线角、主题单色图标同步适配）
+- 当前版本：`v1.0.65`（versionCode 141，release + R8；miuix 依赖升级至 0.9.5-rc08，适配新版 Symbol 命名）
 - 正式版：`v1.0.7`（versionCode 83）
 - 更新日志见 [Releases](https://github.com/Gz3192019/StegoTank/releases)
 

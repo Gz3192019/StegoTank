@@ -56,7 +56,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close3
+import top.yukonga.miuix.kmp.icon.symbol.CloseSquare
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Folder
@@ -654,7 +654,7 @@ fun BatchScreen(onBack: () -> Unit, onOpenHistory: () -> Unit = {}) {
             if (running) {
                 FeatureSecondaryButton(
                     text = t("取消队列", "取消佇列", "Cancel queue"),
-                    icon = MiuixIcons.Symbol.Close3,
+                    icon = MiuixIcons.Symbol.CloseSquare,
                     danger = true,
                     onClick = { queueJob?.cancel() },
                     modifier = Modifier.fillMaxWidth()

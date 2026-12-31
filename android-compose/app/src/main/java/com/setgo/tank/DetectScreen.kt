@@ -33,7 +33,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Photos
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Search
-import top.yukonga.miuix.kmp.icon.symbol.Security1
+import top.yukonga.miuix.kmp.icon.symbol.SecurityBolt
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -305,7 +305,7 @@ SuiteImmersivePage(
                 FeatureSection(
                     title = t("诊断结论", "診斷結論", "Verdict"),
                     subtitle = tag,
-                    icon = MiuixIcons.Symbol.Security1
+                    icon = MiuixIcons.Symbol.SecurityBolt
                 ) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -317,7 +317,7 @@ SuiteImmersivePage(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Security1),
+                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.SecurityBolt),
                                     contentDescription = null,
                                     tint = levelColor,
                                     modifier = Modifier.size(23.dp)
@@ -495,7 +495,7 @@ SuiteImmersivePage(
                     FeatureSection(
                         title = t("批量结果", "批量結果", "Batch results"),
                         subtitle = batchItems.size.toString() + " " + t("张", "張", "images"),
-                        icon = MiuixIcons.Symbol.Security1
+                        icon = MiuixIcons.Symbol.SecurityBolt
                     ) {
                         Column(Modifier.padding(14.dp)) {
                             batchItems.forEachIndexed { idx, item ->
